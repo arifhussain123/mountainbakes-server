@@ -401,6 +401,7 @@ export async function getReturnStockMovements(query: {
     )
     .order('business_date', { ascending: false })
     .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
     .range(offset, offset + limit - 1);
   if (query.from) q = q.gte('business_date', query.from);
   if (query.to) q = q.lte('business_date', query.to);
@@ -433,4 +434,72 @@ export async function getReturnStockMovements(query: {
     reason: h.reason,
   }));
   return { rows, total: count ?? rows.length };
+}
+
+/** Ceiling on rows in one All Return Items export (the sheet says so if it bites). */
+const MOVEMENT_EXPORT_CAP = 50_000;
+
+/**
+ * The All Return Items list as an Excel workbook, with the same filters the
+ * page applies, every matching row (read page by page), newest first, and a
+ * total of the Qty column.
+ */
+export async function returnStockMovementsWorkbook(query: {
+  from?: string; to?: string; productId?: string; branchId?: string; type?: ReturnStockMovementType;
+}): Promise<Buffer> {
+  const rows: ReturnStockMovementRow[] = [];
+  let total = 0;
+  // Advance by what each page actually returned: a read cap below the page
+  // size would otherwise end the loop after the first short page.
+  while (rows.length < MOVEMENT_EXPORT_CAP) {
+    const page = await getReturnStockMovements({ ...query, limit: MOVEMENT_PAGE_MAX, offset: rows.length });
+    total = page.total;
+    rows.push(...page.rows);
+    if (page.rows.length === 0 || rows.length >= total) break;
+  }
+
+  const [product, branch] = await Promise.all([
+    query.productId ? db.from('products').select('name').eq('id', query.productId).maybeSingle() : null,
+    query.branchId ? db.from('branches').select('name').eq('id', query.branchId).maybeSingle() : null,
+  ]);
+  const nameOf = (r: { data: unknown } | null) => (r?.data as { name?: string } | null)?.name;
+
+  const scope = [
+    query.from || query.to ? `Period: ${query.from ?? 'start'} to ${query.to ?? businessDateStr()}` : `All time, up to ${businessDateStr()}`,
+    query.productId ? `Product: ${nameOf(product) ?? 'Unknown product'}` : 'All products',
+    query.branchId ? `Branch: ${nameOf(branch) ?? 'Unknown branch'}` : 'All branches',
+  ].join('   ·   ');
+
+  const body: (string | number)[][] = rows.map((m) => [
+    m.businessDate,
+    m.productName,
+    m.branchName ?? '—',
+    m.type === 'transfer_out' ? 'Transferred to Production' : 'Returned',
+    m.qty,
+    m.reason ?? '',
+    m.createdByName === 'migration 139' ? 'Moved from Production Stock (3 Oct 2026)' : (m.createdByName ?? ''),
+    m.balanceAfter,
+  ]);
+  body.push(['Total', `${rows.length} items`, '', '', rows.reduce((t, m) => t + m.qty, 0), '', '', '']);
+
+  const notes: NonNullable<ExcelSheet['notes']> = [];
+  if (rows.length < total) {
+    notes.push([{ text: `Only the newest ${rows.length} of ${total} items are in this file. Narrow the dates to export the rest.`, bold: true }]);
+  }
+  notes.push([{ text: 'Return Stock after = that product\'s Return Stock once this item was booked. Return Stock is not part of Production Stock or branch stock.' }]);
+
+  const qty: ExcelColumn = { numFmt: '#,##0' };
+  return genericExcelMultiSheet([{
+    title: 'All Return Items',
+    headers: ['Date', 'Product', 'Branch', 'Type', 'Qty', 'Reason', 'Accepted by', 'Return Stock after'],
+    rows: body,
+    columns: [{ date: true, numFmt: 'dd mmm yyyy' }, {}, {}, {}, qty, { width: 40 }, {}, qty],
+    totalRows: [body.length - 1],
+    preamble: [
+      { cells: ['Return Stock — All Return Items'], bold: true, size: 14 },
+      { cells: [scope] },
+    ],
+    borders: true,
+    notes,
+  }]);
 }

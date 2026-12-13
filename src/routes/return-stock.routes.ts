@@ -10,6 +10,7 @@ import {
   getReturnStockRows,
   getReturnStockByBranch,
   returnStockByBranchWorkbook,
+  returnStockMovementsWorkbook,
   getReturnStockMovements,
   transferReturnStockToProduction,
   InsufficientReturnStockError,
@@ -94,6 +95,37 @@ router.get('/movements', async (req: AuthRequest, res, next) => {
       ...(offset !== undefined ? { offset } : {}),
     });
     res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/return-stock/movements/export?from=&to=&productId=&branchId=&type=
+// — the All Return Items list as Excel, every matching row.
+router.get('/movements/export', async (req: AuthRequest, res, next) => {
+  try {
+    const str = (k: string) => (typeof req.query[k] === 'string' && req.query[k] ? String(req.query[k]) : undefined);
+    const from = str('from'), to = str('to'), productId = str('productId'), branchId = str('branchId'), type = str('type');
+    const isDate = (v?: string) => v === undefined || /^\d{4}-\d{2}-\d{2}$/.test(v);
+    if (!isDate(from) || !isDate(to)) {
+      res.status(400).json({ error: 'from and to must be YYYY-MM-DD' });
+      return;
+    }
+    if (type !== undefined && type !== 'return_in' && type !== 'transfer_out') {
+      res.status(400).json({ error: 'type must be return_in or transfer_out' });
+      return;
+    }
+    const buffer = await returnStockMovementsWorkbook({
+      ...(from ? { from } : {}),
+      ...(to ? { to } : {}),
+      ...(productId ? { productId } : {}),
+      ...(branchId ? { branchId } : {}),
+      ...(type ? { type } : {}),
+    });
+    const scope = from || to ? `${from ?? 'start'}_to_${to ?? businessDateStr()}` : `all-time-${businessDateStr()}`;
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="mountain-bakes-return-items-${scope}.xlsx"`);
+    res.send(buffer);
   } catch (err) {
     next(err);
   }
