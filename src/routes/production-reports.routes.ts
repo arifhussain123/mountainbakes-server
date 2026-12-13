@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { dbFor, getPrisma } from '../db';
+import { dbFor, getPrisma, maxRows } from '../db';
 import { authenticate, type AuthRequest } from '../middleware/auth';
 import { requireRole } from '../middleware/requireRole';
 import { businessDateStr, businessDaysAgoStr, toPaisa } from '../shared';
@@ -709,7 +709,7 @@ const ORDER_WITH_ITEMS =
   'branch_id, branch_name, business_date, status, approved_by_name, items:production_order_items(qty, approved_qty, total_required_qty, remaining_balance_qty)';
 
 /** Build a titled, tabular report dataset for the given type + period. */
-async function buildReport(
+export async function buildReport(
   report: string,
   period: string,
   range?: { fromStr: string; toStr: string },
@@ -733,6 +733,12 @@ async function buildReport(
    * By Branch, Reconciliation, then one tab per branch.
    */
   extraSheets?: ExcelSheet[];
+  /**
+   * The Excel export is exactly these sheets, in place of the main table plus
+   * `extraSheets`. PDF, CSV and the preview keep the main table. Only
+   * `prepared-detail` sets it: Date-wise (a column per day), then Total.
+   */
+  excelSheets?: ExcelSheet[];
   /** Excel styling for the main sheet (see `ExcelSheet`). Only `collections` sets it. */
   columns?: ExcelColumn[];
   totalRows?: number[];
@@ -758,18 +764,25 @@ async function buildReport(
       // Deltas are summed SIGNED: a day can hold several prep batches, and an
       // admin lowering "Prepared Today" appends a negative 'prepare' movement.
       // abs() here would report a correction as extra production.
-      const { data, error } = await db
-        .from('production_stock_history')
-        .select('product_id, product_name, delta, business_date')
-        .eq('type', 'prepare')
-        .gte('business_date', fromStr)
-        .lte('business_date', toStr)
-        .order('business_date', { ascending: true })
-        .range(0, PREPARED_ROW_CAP - 1);
-      if (error) throw error;
-
-      const movements = (data ?? []) as
-        { product_id: string; product_name: string; delta: number | string; business_date: string }[];
+      // Read in pages: every read is capped at DB_MAX_ROWS (1000), so one read
+      // of a month's prep batches would quietly drop the rest.
+      const movements: { product_id: string; product_name: string; delta: number | string; business_date: string }[] = [];
+      const pageSize = Math.min(maxRows(), 1000);
+      while (movements.length < PREPARED_ROW_CAP) {
+        const { data, error } = await db
+          .from('production_stock_history')
+          .select('id, product_id, product_name, delta, business_date')
+          .eq('type', 'prepare')
+          .gte('business_date', fromStr)
+          .lte('business_date', toStr)
+          .order('business_date', { ascending: true })
+          .order('id', { ascending: true })
+          .range(movements.length, movements.length + pageSize - 1);
+        if (error) throw error;
+        const batch = (data ?? []) as typeof movements;
+        movements.push(...batch);
+        if (batch.length < pageSize) break;
+      }
 
       // Item code + category come off the catalogue — the ledger stores neither.
       const productIds = [...new Set(movements.map((m) => m.product_id))];
@@ -785,11 +798,13 @@ async function buildReport(
         }
       }
 
-      const byProduct = new Map<string, { productId: string; name: string; qty: number }>();
+      const byProduct = new Map<string, { productId: string; name: string; qty: number; byDate: Map<string, number> }>();
       for (const m of movements) {
         const cur = byProduct.get(m.product_id)
-          ?? { productId: m.product_id, name: m.product_name, qty: 0 };
-        cur.qty += Number(m.delta ?? 0);
+          ?? { productId: m.product_id, name: m.product_name, qty: 0, byDate: new Map<string, number>() };
+        const d = Number(m.delta ?? 0);
+        cur.qty += d;
+        cur.byDate.set(m.business_date, (cur.byDate.get(m.business_date) ?? 0) + d);
         byProduct.set(m.product_id, cur);
       }
 
@@ -810,13 +825,66 @@ async function buildReport(
         body.push(['Total', '', '', detail.reduce((sum, r) => sum + r.qty, 0)]);
       }
 
+      const title = fromStr === toStr
+        ? `Prepared Items — ${fromStr}`
+        : `Prepared Items — ${fromStr} to ${toStr}`;
+      const headers = ['Item Code', 'Product', 'Category', 'Qty Prepared'];
+
+      // Excel: a Date-wise sheet — one row per product, a column for EVERY day
+      // of the window (a day with nothing prepared shows "-"), a Total column
+      // equal to the Total sheet's Qty Prepared, and a Total row per day.
+      const days: string[] = [];
+      for (let d = new Date(`${fromStr}T00:00:00Z`); d.toISOString().slice(0, 10) <= toStr; d.setUTCDate(d.getUTCDate() + 1)) {
+        days.push(d.toISOString().slice(0, 10));
+      }
+      const spansYears = fromStr.slice(0, 4) !== toStr.slice(0, 4);
+      const dayLabel = (iso: string) => format(new Date(`${iso}T00:00:00`), spansYears ? 'dd MMM yyyy' : 'dd MMM');
+      const matrix: (string | number)[][] = detail.map((r) => [
+        meta.get(r.productId)?.code ?? '—',
+        r.name,
+        meta.get(r.productId)?.category ?? '',
+        ...days.map((d) => r.byDate.get(d) ?? 0),
+        r.qty,
+      ]);
+      if (detail.length > 0) {
+        matrix.push([
+          'Total', '', '',
+          ...days.map((d) => detail.reduce((sum, r) => sum + (r.byDate.get(d) ?? 0), 0)),
+          detail.reduce((sum, r) => sum + r.qty, 0),
+        ]);
+      }
+      const qty: ExcelColumn = { numFmt: '#,##0;-#,##0;"-"' };
+      const period = fromStr === toStr ? fromStr : `${fromStr} to ${toStr}`;
+      const preamble: NonNullable<ExcelSheet['preamble']> = [
+        { cells: ['Prepared Items (Date-wise)'], bold: true, size: 14 },
+        { cells: [`Period: ${period}`] },
+      ];
+
       return {
-        title: fromStr === toStr
-          ? `Prepared Items — ${fromStr}`
-          : `Prepared Items — ${fromStr} to ${toStr}`,
-        headers: ['Item Code', 'Product', 'Category', 'Qty Prepared'],
+        title,
+        headers,
         rows: body,
         specialRowCount: detail.length > 0 ? 1 : 0,
+        excelSheets: [
+          {
+            title: 'Date-wise',
+            headers: ['Item Code', 'Product', 'Category', ...days.map(dayLabel), 'Total'],
+            rows: matrix,
+            columns: [{}, {}, {}, ...days.map(() => qty), { ...qty, totalNumFmt: '#,##0' }],
+            totalRows: detail.length > 0 ? [matrix.length - 1] : [],
+            preamble,
+            borders: true,
+          },
+          {
+            title: 'Total',
+            headers,
+            rows: body,
+            columns: [{}, {}, {}, { numFmt: '#,##0' }],
+            totalRows: detail.length > 0 ? [body.length - 1] : [],
+            preamble,
+            borders: true,
+          },
+        ],
       };
     }
     case 'production-stock': {
@@ -1270,7 +1338,7 @@ router.get('/summary', async (req: AuthRequest, res, next) => {
     const range = usesDateRange(report) ? reportDateRange(report, req.query['from'], req.query['to']) : undefined;
     const branchId = typeof req.query['branchId'] === 'string' ? req.query['branchId'] : '';
     // Extra Excel tabs are for the file, not the on-screen preview.
-    const { extraSheets: _extraSheets, columns: _columns, totalRows: _totalRows, ...data } = await buildReport(report, period, range, branchId);
+    const { extraSheets: _extraSheets, excelSheets: _excelSheets, columns: _columns, totalRows: _totalRows, ...data } = await buildReport(report, period, range, branchId);
 
     // Column-INDEX sort, not a key — these rows are positional arrays with no
     // per-cell name (unlike the keyed Finance Reports). A trailing TOTAL/
@@ -1316,7 +1384,7 @@ router.get('/export', async (req: AuthRequest, res, next) => {
     const exportType = String(req.query['type'] || 'excel');
     const range = usesDateRange(report) ? reportDateRange(report, req.query['from'], req.query['to']) : undefined;
     const branchId = typeof req.query['branchId'] === 'string' ? req.query['branchId'] : '';
-    const { title, headers, rows, extraSheets, columns, totalRows, highlight, formulas, borders, notes } = await buildReport(report, period, range, branchId);
+    const { title, headers, rows, extraSheets, excelSheets, columns, totalRows, highlight, formulas, borders, notes } = await buildReport(report, period, range, branchId);
     // A range report names the window it covers, so two exports taken the same
     // day for different windows don't land on the same filename.
     const dateLabel = range
@@ -1334,7 +1402,9 @@ router.get('/export', async (req: AuthRequest, res, next) => {
       res.setHeader('Content-Disposition', `attachment; filename="${filename}.csv"`);
       res.send(genericCSV(headers, rows));
     } else {
-      const buffer = extraSheets?.length
+      const buffer = excelSheets?.length
+        ? await genericExcelMultiSheet(excelSheets)
+        : extraSheets?.length
         ? await genericExcelMultiSheet([{ title, headers, rows, columns, totalRows, highlight, formulas, borders, notes }, ...extraSheets])
         : await genericExcel(title, headers, rows);
       res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
