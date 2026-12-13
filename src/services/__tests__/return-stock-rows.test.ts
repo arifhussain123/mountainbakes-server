@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { usePglite } from '../../db/testing';
 import ExcelJS from 'exceljs';
-import { getReturnStockByBranch, getReturnStockRows, returnStockByBranchWorkbook } from '../return-stock.service';
+import { getReturnStockByBranch, getReturnStockRows, returnStockByBranchWorkbook, returnStockMovementsWorkbook } from '../return-stock.service';
 
 /**
  * The Branch Return Stock table must total the WHOLE ledger, however long it is.
@@ -30,14 +30,16 @@ before(async () => {
       id uuid primary key, name text not null, stock_code text,
       category_id uuid, category_name text
     );
+    create table public.branches (id uuid primary key, name text not null);
     create table public.return_stock_history (
       id uuid primary key default gen_random_uuid(),
       product_id uuid not null, product_name text not null,
       type text not null, delta numeric(14,3) not null,
       business_date date not null,
-      branch_id uuid, created_by_name text
+      branch_id uuid references public.branches(id), created_by_name text,
+      created_at timestamptz not null default now(), balance_after numeric(14,3) not null default 0,
+      production_return_id uuid, ref_id text not null default gen_random_uuid()::text, reason text
     );
-    create table public.branches (id uuid primary key, name text not null);
     insert into public.branches values ('${B1}', 'Saddar'), ('${B2}', 'Clifton');
     insert into public.products values
       ('${P1}', 'Cream Puff', 'CP-1', null, null),
@@ -146,4 +148,27 @@ test('the by-branch Excel totals match the summary on both sheets', async () => 
   const det = rowsOf(detail);
   assert.equal(det.find((r) => r[0] === 'All branches')?.[3], 38);
   assert.equal(det.find((r) => r[0] === 'Clifton total')?.[3], 4);
+});
+
+test('the All Return Items Excel has every matching row, read over many pages', async () => {
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(await returnStockMovementsWorkbook({}) as never);
+  const ws = wb.worksheets[0]!;
+  const out: unknown[][] = [];
+  ws.eachRow((r) => out.push((r.values as unknown[]).slice(1)));
+
+  // 7 + 4 + 1 + 4 = 16 ledger rows; at a cap of 3 that is six pages.
+  const items = out.filter((r) => r[3] === 'Returned' || r[3] === 'Transferred to Production');
+  assert.equal(items.length, 16);
+  const total = out.find((r) => r[0] === 'Total');
+  assert.equal(total?.[1], '16 items');
+  assert.equal(total?.[4], 38 - 3);
+  assert.ok(items.some((r) => r[6] === 'Moved from Production Stock (3 Oct 2026)'));
+
+  const saddar = new ExcelJS.Workbook();
+  await saddar.xlsx.load(await returnStockMovementsWorkbook({ branchId: B1 }) as never);
+  const rows: unknown[][] = [];
+  saddar.worksheets[0]!.eachRow((r) => rows.push((r.values as unknown[]).slice(1)));
+  assert.equal(rows.find((r) => r[0] === 'Total')?.[1], '7 items');
+  assert.ok(rows.some((r) => String(r[0] ?? '').includes('Branch: Saddar')));
 });
