@@ -71,7 +71,7 @@ export interface ProductionStockHistoryRow {
  * that it was.
  *
  * ── THE ARITHMETIC ───────────────────────────────────────────────────────────
- *     totalStock = opening + preparedToday
+ *     totalStock = opening + preparedToday − demandFulfilled
  *     balance    = opening + preparedToday + returnTransferIn + returned
  *                  + adjustment − demandFulfilled − soldToday
  *     available  = balance − branchDemand
@@ -111,7 +111,7 @@ export interface ProductionStockFigures {
   opening: number;
   /** Σ prepare deltas on the day — what the floor made. Positive movement. */
   preparedToday: number;
-  /** opening + preparedToday. What the day had to work with. */
+  /** opening + preparedToday − demandFulfilled: the shelf once the day's batches are in and the branches' verified deliveries are out. */
   totalStock: number;
   /**
    * OUTSTANDING branch claim: submitted or approved, not yet verified. Live from
