@@ -1017,8 +1017,14 @@ router.put('/:id/verify', requireRole(...BRANCH_ROLES), validate(VerifyProductio
     }
 
     // THE stock movement for this order — not a correction on top of an earlier
-    // one. /review no longer moves anything, so the pool is debited once here,
-    // for the quantity the branch actually counted.
+    // one. /review no longer moves anything, so the pool is debited once, for
+    // the quantity the branch actually counted.
+    //
+    // Since migration 20261213000001 the RPC above has ALREADY booked both
+    // movements inside its own transaction, so a verified demand can no longer
+    // be left with its units still in Production Stock. The calls below use the
+    // same keys and move nothing; they stay as a safety net for a database
+    // that has not had that migration applied yet.
     //
     // Both helpers are idempotent on (refId, productId, type). That also makes
     // this safe for any order left mid-flight by the previous behaviour: those
