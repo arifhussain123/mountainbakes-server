@@ -1,4 +1,5 @@
-import { dbFor } from '../db';
+import { dbFor, maxRows } from '../db';
+import type { QueryBuilder } from '../db';
 import {
   businessDateStr,
   type ProductionReturnDisposition,
@@ -132,17 +133,21 @@ export async function transferReturnStockToProduction(params: {
  * Products with nothing on hand and nothing happening are absent.
  */
 export async function getReturnStockRows(date: string = businessDateStr()): Promise<ReturnStockRow[]> {
+  // Both ledger reads are paged: every read is capped at DB_MAX_ROWS, and the
+  // opening is a sum over the WHOLE ledger before the date, so one plain read
+  // would quietly total only its first thousand rows.
   const [products, prior, history] = await Promise.all([
     db.from('products').select('id, name, stock_code, category_id, category_name'),
-    db.from('return_stock_history').select('product_id, delta').lt('business_date', date),
-    db
-      .from('return_stock_history')
-      .select('product_id, product_name, type, delta')
-      .eq('business_date', date),
+    readAllHistory<{ product_id: string; delta: number | string }>(
+      'id, product_id, delta',
+      (q) => q.lt('business_date', date),
+    ),
+    readAllHistory<{ product_id: string; product_name: string; type: ReturnStockMovementType; delta: number | string }>(
+      'id, product_id, product_name, type, delta',
+      (q) => q.eq('business_date', date),
+    ),
   ]);
   if (products.error) throw products.error;
-  if (prior.error) throw prior.error;
-  if (history.error) throw history.error;
 
   const metaById = new Map(
     ((products.data ?? []) as {
@@ -172,12 +177,10 @@ export async function getReturnStockRows(date: string = businessDateStr()): Prom
     return r;
   };
 
-  for (const h of (prior.data ?? []) as { product_id: string; delta: number | string }[]) {
+  for (const h of prior) {
     rowFor(h.product_id).opening += Number(h.delta ?? 0);
   }
-  for (const h of (history.data ?? []) as {
-    product_id: string; product_name: string; type: ReturnStockMovementType; delta: number | string;
-  }[]) {
+  for (const h of history) {
     const row = rowFor(h.product_id, h.product_name);
     const delta = Number(h.delta ?? 0);
     if (h.type === 'return_in') row.returnedToday += delta;
@@ -190,6 +193,27 @@ export async function getReturnStockRows(date: string = businessDateStr()): Prom
   return [...rows.values()]
     .filter((r) => r.opening !== 0 || r.returnedToday !== 0 || r.transferredToday !== 0)
     .sort((a, b) => b.balance - a.balance || a.productName.localeCompare(b.productName));
+}
+
+/**
+ * Every `return_stock_history` row matching `filter`, read in pages ordered by
+ * id so no row is skipped or read twice between pages.
+ */
+async function readAllHistory<T>(
+  columns: string,
+  filter: (q: QueryBuilder) => QueryBuilder,
+): Promise<T[]> {
+  const size = Math.min(maxRows(), 1000);
+  const out: T[] = [];
+  for (let from = 0; ; from += size) {
+    const { data, error } = await filter(db.from('return_stock_history').select(columns))
+      .order('id', { ascending: true })
+      .range(from, from + size - 1);
+    if (error) throw error;
+    const rows = (data ?? []) as T[];
+    out.push(...rows);
+    if (rows.length < size) return out;
+  }
 }
 
 /** Total Branch Return Stock on hand right now, across all products. */
