@@ -2,7 +2,8 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { usePglite } from '../../db/testing';
-import { getReturnStockByBranch, getReturnStockRows } from '../return-stock.service';
+import ExcelJS from 'exceljs';
+import { getReturnStockByBranch, getReturnStockRows, returnStockByBranchWorkbook } from '../return-stock.service';
 
 /**
  * The Branch Return Stock table must total the WHOLE ledger, however long it is.
@@ -120,4 +121,29 @@ test('the branch breakdown honours the date range', async () => {
   const r = await getReturnStockByBranch({ from: '2026-12-02', to: '2026-12-03' });
   assert.equal(r.returnedIn, 2 * 2 + 2 * 1);
   assert.equal(r.transferredOut, 0);
+});
+
+test('the by-branch Excel totals match the summary on both sheets', async () => {
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(await returnStockByBranchWorkbook() as never);
+  const [summary, detail] = wb.worksheets;
+  assert.ok(summary && detail, 'two sheets');
+
+  const rowsOf = (ws: ExcelJS.Worksheet) => {
+    const out: unknown[][] = [];
+    ws.eachRow((r) => out.push((r.values as unknown[]).slice(1)));
+    return out;
+  };
+  const sum = rowsOf(summary);
+  const saddar = sum.find((r) => r[0] === 'Saddar');
+  const total = sum.find((r) => r[0] === 'All branches');
+  assert.deepEqual(saddar?.slice(1, 3), [7, 14]);
+  assert.equal(total?.[2], 38);
+  const text = (v: unknown) =>
+    v && typeof v === 'object' && 'richText' in v ? (v as { richText: { text: string }[] }).richText.map((t) => t.text).join('') : String(v ?? '');
+  assert.ok(sum.some((r) => text(r[0]).includes('= 35 in Return Stock on hand')), 'reconciliation note');
+
+  const det = rowsOf(detail);
+  assert.equal(det.find((r) => r[0] === 'All branches')?.[3], 38);
+  assert.equal(det.find((r) => r[0] === 'Clifton total')?.[3], 4);
 });

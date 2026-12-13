@@ -9,6 +9,7 @@ import { TransferReturnStockSchema, businessDateStr, type TransferReturnStockInp
 import {
   getReturnStockRows,
   getReturnStockByBranch,
+  returnStockByBranchWorkbook,
   getReturnStockMovements,
   transferReturnStockToProduction,
   InsufficientReturnStockError,
@@ -46,6 +47,26 @@ router.get('/by-branch', async (req: AuthRequest, res, next) => {
       return;
     }
     res.json(await getReturnStockByBranch({ ...(from ? { from } : {}), ...(to ? { to } : {}) }));
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/return-stock/by-branch/export?from=&to= — the same summary as Excel.
+router.get('/by-branch/export', async (req: AuthRequest, res, next) => {
+  try {
+    const str = (k: string) => (typeof req.query[k] === 'string' && req.query[k] ? String(req.query[k]) : undefined);
+    const from = str('from'), to = str('to');
+    const isDate = (v?: string) => v === undefined || /^\d{4}-\d{2}-\d{2}$/.test(v);
+    if (!isDate(from) || !isDate(to)) {
+      res.status(400).json({ error: 'from and to must be YYYY-MM-DD' });
+      return;
+    }
+    const buffer = await returnStockByBranchWorkbook({ ...(from ? { from } : {}), ...(to ? { to } : {}) });
+    const scope = from || to ? `${from ?? 'start'}_to_${to ?? businessDateStr()}` : `all-time-${businessDateStr()}`;
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="mountain-bakes-return-stock-by-branch-${scope}.xlsx"`);
+    res.send(buffer);
   } catch (err) {
     next(err);
   }
