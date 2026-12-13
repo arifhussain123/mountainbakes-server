@@ -98,6 +98,8 @@ describe('Production Stock over a window', () => {
     assert.equal(bun.demandFulfilled, 10);
     assert.equal(bun.returnTransferIn, 3);
     assert.equal(bun.balance, 18);
+    // Total Stock = opening + prepared − what branches verified (approved demand).
+    assert.equal(bun.totalStock, 19 + 6 - 10);
   });
 
   test('From–To: opening at the start of From, closing at the end of To, movements summed', async () => {
@@ -110,6 +112,7 @@ describe('Production Stock over a window', () => {
     assert.equal(bun.returnTransferIn, 3);
     assert.equal(bun.soldToday, 0);
     assert.equal(bun.balance, 18);
+    assert.equal(bun.totalStock, 5 + 26 - 18);
     const rusk = row(rows, RUSK);
     assert.equal(rusk.opening, 30);
     assert.equal(rusk.balance, 30);
@@ -125,5 +128,6 @@ describe('Production Stock over a window', () => {
   test('one product\'s figures read the same way', async () => {
     const f = await svc.getProductionStockFigures(BUN, '2026-11-03');
     assert.deepEqual([f.opening, f.preparedToday, f.balance], [19, 6, 18]);
+    assert.equal(f.totalStock, 15);
   });
 });

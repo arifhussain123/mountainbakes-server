@@ -453,7 +453,9 @@ export async function getProductionStockWindowRows(from: string, to: string): Pr
   }
 
   // ── Fold the row up ────────────────────────────────────────────────────────
-  //     totalStock = opening + prepared
+  //     totalStock = opening + prepared − fulfilled
+  //                  (what is on the shelf once today's batches are in and the
+  //                  branches' verified deliveries are out)
   //     balance    = opening + prepared + returnTransferIn + returned + adjustment
   //                  − fulfilled − sold
   //     available  = balance − branchDemand
@@ -471,7 +473,7 @@ export async function getProductionStockWindowRows(from: string, to: string): Pr
   // exactly Σ delta over the ledger, which is why tomorrow's `opening` is today's
   // balance with no further work.
   for (const row of rows.values()) {
-    row.totalStock = row.opening + row.preparedToday;
+    row.totalStock = row.opening + row.preparedToday - row.demandFulfilled;
     row.balance =
       row.opening + row.preparedToday + row.returnTransferIn + row.returned + row.adjustment -
       row.demandFulfilled - row.soldToday;
@@ -539,7 +541,7 @@ export async function getProductionStockFigures(
   if (date === businessDateStr()) figures.branchDemand = demand.get(productId) ?? 0;
 
   // Same arithmetic as getProductionStockRows — see the comment there.
-  figures.totalStock = figures.opening + figures.preparedToday;
+  figures.totalStock = figures.opening + figures.preparedToday - figures.demandFulfilled;
   figures.balance =
     figures.opening + figures.preparedToday + figures.returnTransferIn + figures.returned +
     figures.adjustment - figures.demandFulfilled - figures.soldToday;
@@ -554,7 +556,8 @@ export async function getProductionStockFigures(
  * `balance` is the residual, booked as one `adjustment` movement sized to close
  * the gap between what the four movement figures imply and what the shelf actually
  * holds. `opening`, `totalStock` and `branchDemand` are NOT correctable here:
- * opening is a closed day's arithmetic, totalStock is opening + prepared, and
+ * opening is a closed day's arithmetic, totalStock is opening + prepared −
+ * fulfilled, and
  * branchDemand belongs to the demand queue rather than to this ledger. Correct the
  * figures they are made of.
  */
@@ -667,7 +670,7 @@ export async function applyProductionStockCorrection(params: {
     return {
       opening,
       preparedToday,
-      totalStock: opening + preparedToday,
+      totalStock: opening + preparedToday - demandFulfilled,
       branchDemand: 0,
       demandFulfilled,
       soldToday,

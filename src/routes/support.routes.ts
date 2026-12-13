@@ -1312,7 +1312,7 @@ router.patch('/:id/figures', requireRole('super_admin'), validate(ChangeFiguresS
     // below would otherwise claim it.
     if (isPoolStock) {
       // Absolute targets, as on the branch. `totalStock` is not among them: it is
-      // opening + prepared, with no movement of its own to book against. Nor is
+      // opening + prepared − fulfilled, with no movement of its own to book against. Nor is
       // `returned`: a return is Branch Return Stock, not a pool figure, and the
       // RPC's `returned` target would book it straight into the pool.
 

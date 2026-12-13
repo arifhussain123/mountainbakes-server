@@ -902,8 +902,8 @@ export async function buildReport(
       return {
         title: fromStr === toStr ? `Production Stock — ${fromStr}` : `Production Stock — ${fromStr} to ${toStr}`,
         headers: [
-          'Product', `Opening Stock (${fromStr})`, 'Prepared Stock', 'Total Stock',
-          'Branch Demand Stock', 'Delivered to Branches', 'Sale', 'From Returns', 'Adjustment', `Closing Stock (${toStr})`,
+          'Product', `Opening Stock (${fromStr})`, 'Prepared Stock', 'Delivered to Branches', 'Total Stock',
+          'Branch Demand Stock', 'Sale', 'From Returns', 'Adjustment', `Closing Stock (${toStr})`,
         ],
         // "Delivered to Branches" is the verified deliveries in the window — the
         // outflow that makes Opening + Prepared + From Returns + Adjustment
@@ -913,9 +913,9 @@ export async function buildReport(
           r.productName,
           r.opening,
           r.preparedToday,
+          r.demandFulfilled,
           r.totalStock,
           r.branchDemand,
-          r.demandFulfilled,
           r.soldToday,
           r.returnTransferIn + r.returned,
           r.adjustment,
