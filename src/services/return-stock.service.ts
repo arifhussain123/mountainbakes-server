@@ -1,5 +1,6 @@
 import { dbFor, maxRows } from '../db';
 import type { QueryBuilder } from '../db';
+import { genericExcelMultiSheet, type ExcelColumn, type ExcelSheet } from './production-export.service';
 import {
   businessDateStr,
   type ProductionReturnDisposition,
@@ -290,6 +291,84 @@ export async function getReturnStockByBranch(query: { from?: string; to?: string
     returnedIn,
     transferredOut,
   };
+}
+
+/**
+ * The By Branch summary as an Excel workbook, built from the same
+ * `getReturnStockByBranch` the page shows so the two can never disagree.
+ *
+ *   Sheet 1 "By Branch"          — one row per branch, an All branches total,
+ *                                  and the returned − transferred = on hand line.
+ *   Sheet 2 "Branch × Product"   — each branch's products, a subtotal per branch
+ *                                  and a grand total equal to sheet 1's.
+ */
+export async function returnStockByBranchWorkbook(query: { from?: string; to?: string } = {}): Promise<Buffer> {
+  const data = await getReturnStockByBranch(query);
+  const period = query.from || query.to
+    ? `Period: ${query.from ?? 'start'} to ${query.to ?? businessDateStr()}`
+    : `All time, up to ${businessDateStr()}`;
+  const preamble: NonNullable<ExcelSheet['preamble']> = [
+    { cells: ['Branch Return Stock by Branch'], bold: true, size: 14 },
+    { cells: [period] },
+    { cells: ['A breakdown of the Return Stock total by the branch each return came from. It is not added to Production Stock or branch stock.'] },
+  ];
+  const qty: ExcelColumn = { numFmt: '#,##0' };
+
+  const summaryRows: (string | number)[][] = data.rows.map((r) => [
+    r.branchName,
+    r.returns,
+    r.units,
+    data.returnedIn > 0 ? r.units / data.returnedIn : 0,
+    r.products.length,
+    r.movedUnits,
+    r.lastReturnDate ?? '',
+  ]);
+  summaryRows.push([
+    'All branches',
+    data.rows.reduce((t, r) => t + r.returns, 0),
+    data.returnedIn,
+    data.returnedIn > 0 ? 1 : 0,
+    '',
+    data.rows.reduce((t, r) => t + r.movedUnits, 0),
+    '',
+  ]);
+
+  const filtered = !!(query.from || query.to);
+  const reconcile = filtered
+    ? `In this period: ${data.returnedIn} returned from branches, ${data.transferredOut} transferred to Production.`
+    : `${data.returnedIn} returned from branches − ${data.transferredOut} transferred to Production = ${data.returnedIn - data.transferredOut} in Return Stock on hand.`;
+
+  const detailRows: (string | number)[][] = [];
+  const detailTotals: number[] = [];
+  for (const r of data.rows) {
+    for (const p of r.products) detailRows.push([r.branchName, p.productName, p.returns, p.units]);
+    detailTotals.push(detailRows.length);
+    detailRows.push([`${r.branchName} total`, '', r.returns, r.units]);
+  }
+  detailTotals.push(detailRows.length);
+  detailRows.push(['All branches', '', data.rows.reduce((t, r) => t + r.returns, 0), data.returnedIn]);
+
+  return genericExcelMultiSheet([
+    {
+      title: 'By Branch',
+      headers: ['Branch', 'Returns', 'Units', 'Share', 'Products', 'Moved from Production (3 Oct 2026)', 'Last Return'],
+      rows: summaryRows,
+      columns: [{}, qty, qty, { numFmt: '0%' }, qty, qty, { date: true, numFmt: 'dd mmm yyyy' }],
+      totalRows: [summaryRows.length - 1],
+      preamble,
+      borders: true,
+      notes: [[{ text: reconcile, bold: true }]],
+    },
+    {
+      title: 'Branch × Product',
+      headers: ['Branch', 'Product', 'Returns', 'Units'],
+      rows: detailRows,
+      columns: [{}, {}, qty, qty],
+      totalRows: detailTotals,
+      preamble,
+      borders: true,
+    },
+  ]);
 }
 
 /** Total Branch Return Stock on hand right now, across all products. */
