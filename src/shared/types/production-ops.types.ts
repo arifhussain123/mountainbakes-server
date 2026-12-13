@@ -333,6 +333,42 @@ export interface ReturnStockMovementRow {
   reason: string | null;
 }
 
+/** One product inside a branch's Return Stock summary. */
+export interface ReturnStockBranchProduct {
+  productId: string;
+  productName: string;
+  returns: number;
+  units: number;
+}
+
+/**
+ * What one branch has sent into Branch Return Stock over a period.
+ *
+ * A BREAKDOWN of the returns already counted in the Return Stock total, never a
+ * second balance: Σ units over every branch = the total returned in, and the
+ * on-hand total is that minus what was transferred out (transfers carry no branch).
+ */
+export interface ReturnStockBranchRow {
+  /** null — the return carries no branch. */
+  branchId: string | null;
+  branchName: string;
+  /** Accepted returns (ledger rows). */
+  returns: number;
+  units: number;
+  /** Units from the one-time 3 Oct 2026 move out of Production Stock (migration 139). */
+  movedUnits: number;
+  lastReturnDate: string | null;
+  products: ReturnStockBranchProduct[];
+}
+
+export interface ReturnStockByBranch {
+  rows: ReturnStockBranchRow[];
+  /** Σ return_in over the period — equals Σ rows[].units. */
+  returnedIn: number;
+  /** Σ transfer_out over the period, positive. */
+  transferredOut: number;
+}
+
 // ── Product Returns ──────────────────────────────────────────────────────────
 
 /**
