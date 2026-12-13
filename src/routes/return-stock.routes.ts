@@ -8,6 +8,7 @@ import { idempotent } from '../middleware/idempotency';
 import { TransferReturnStockSchema, businessDateStr, type TransferReturnStockInput } from '../shared';
 import {
   getReturnStockRows,
+  getReturnStockByBranch,
   getReturnStockMovements,
   transferReturnStockToProduction,
   InsufficientReturnStockError,
@@ -28,6 +29,23 @@ router.get('/', async (req: AuthRequest, res, next) => {
     const date = typeof req.query['date'] === 'string' && req.query['date'] ? String(req.query['date']) : businessDateStr();
     const rows = await getReturnStockRows(date);
     res.json({ rows, date });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/return-stock/by-branch?from=&to= — returns broken down by branch.
+// A breakdown of the Return Stock total, not a second balance.
+router.get('/by-branch', async (req: AuthRequest, res, next) => {
+  try {
+    const str = (k: string) => (typeof req.query[k] === 'string' && req.query[k] ? String(req.query[k]) : undefined);
+    const from = str('from'), to = str('to');
+    const isDate = (v?: string) => v === undefined || /^\d{4}-\d{2}-\d{2}$/.test(v);
+    if (!isDate(from) || !isDate(to)) {
+      res.status(400).json({ error: 'from and to must be YYYY-MM-DD' });
+      return;
+    }
+    res.json(await getReturnStockByBranch({ ...(from ? { from } : {}), ...(to ? { to } : {}) }));
   } catch (err) {
     next(err);
   }

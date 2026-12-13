@@ -3,6 +3,8 @@ import type { QueryBuilder } from '../db';
 import {
   businessDateStr,
   type ProductionReturnDisposition,
+  type ReturnStockBranchRow,
+  type ReturnStockByBranch,
   type ReturnStockMovementRow,
   type ReturnStockMovementType,
   type ReturnStockRow,
@@ -214,6 +216,80 @@ async function readAllHistory<T>(
     out.push(...rows);
     if (rows.length < size) return out;
   }
+}
+
+/**
+ * Branch Return Stock broken down by the branch each return came from, over an
+ * optional business-date range (inclusive).
+ *
+ * A breakdown of the same ledger the Return Stock total is folded from, so the
+ * two can never disagree: Σ units here = `returnedIn`, and `returnedIn −
+ * transferredOut` over all time = Return Stock on hand. Transfers carry no
+ * branch and are reported once, beside the rows, never charged to a branch.
+ */
+export async function getReturnStockByBranch(query: { from?: string; to?: string } = {}): Promise<ReturnStockByBranch> {
+  const [history, branches] = await Promise.all([
+    readAllHistory<{
+      product_id: string; product_name: string; type: ReturnStockMovementType;
+      delta: number | string; branch_id: string | null; business_date: string; created_by_name: string | null;
+    }>(
+      'id, product_id, product_name, type, delta, branch_id, business_date, created_by_name',
+      (q) => {
+        let f = q;
+        if (query.from) f = f.gte('business_date', query.from);
+        if (query.to) f = f.lte('business_date', query.to);
+        return f;
+      },
+    ),
+    db.from('branches').select('id, name'),
+  ]);
+  if (branches.error) throw branches.error;
+  const nameById = new Map(((branches.data ?? []) as { id: string; name: string }[]).map((b) => [b.id, b.name]));
+
+  const rows = new Map<string, ReturnStockBranchRow & { byProduct: Map<string, ReturnStockBranchRow['products'][number]> }>();
+  let returnedIn = 0;
+  let transferredOut = 0;
+
+  for (const h of history) {
+    const delta = Number(h.delta ?? 0);
+    if (h.type === 'transfer_out') { transferredOut -= delta; continue; }
+    if (h.type !== 'return_in') continue;
+    returnedIn += delta;
+
+    const key = h.branch_id ?? '';
+    let r = rows.get(key);
+    if (!r) {
+      r = {
+        branchId: h.branch_id,
+        branchName: h.branch_id ? (nameById.get(h.branch_id) ?? 'Unknown branch') : 'No branch recorded',
+        returns: 0, units: 0, movedUnits: 0, lastReturnDate: null, products: [], byProduct: new Map(),
+      };
+      rows.set(key, r);
+    }
+    r.returns += 1;
+    r.units += delta;
+    if (h.created_by_name === 'migration 139') r.movedUnits += delta;
+    if (!r.lastReturnDate || h.business_date > r.lastReturnDate) r.lastReturnDate = h.business_date;
+
+    let p = r.byProduct.get(h.product_id);
+    if (!p) {
+      p = { productId: h.product_id, productName: h.product_name, returns: 0, units: 0 };
+      r.byProduct.set(h.product_id, p);
+    }
+    p.returns += 1;
+    p.units += delta;
+  }
+
+  return {
+    rows: [...rows.values()]
+      .map(({ byProduct, ...r }) => ({
+        ...r,
+        products: [...byProduct.values()].sort((a, b) => b.units - a.units || a.productName.localeCompare(b.productName)),
+      }))
+      .sort((a, b) => b.units - a.units || a.branchName.localeCompare(b.branchName)),
+    returnedIn,
+    transferredOut,
+  };
 }
 
 /** Total Branch Return Stock on hand right now, across all products. */
