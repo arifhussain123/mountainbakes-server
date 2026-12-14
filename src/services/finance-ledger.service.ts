@@ -851,6 +851,47 @@ export async function listPendingApprovals(range: { from?: string; to?: string }
   return items.sort((a, b) => a.date.localeCompare(b.date) || a.refNo.localeCompare(b.refNo));
 }
 
+/**
+ * Soft-delete branch income approvals still waiting for a decision — the rows
+ * Pending Approvals marks "no screen decides these". Nothing is destroyed:
+ * `soft_delete_finance_record` stamps deleted_at / deleted_by / delete_reason,
+ * the same stamp a Help Desk delete writes, and the row stays readable to an
+ * auditor. A pending approval has posted no voucher, so the books are untouched.
+ *
+ * Only PENDING ones (pending_verification / pending_approval, not deleted) are
+ * touched; anything already decided or gone is skipped and reported.
+ */
+export async function deletePendingBranchIncome(
+  ids: string[],
+  reason: string,
+  actor: { uid: string; name: string },
+): Promise<{ deleted: string[]; skipped: string[] }> {
+  const { data, error } = await withoutDeleted(
+    db.from('finance_income_approvals')
+      .select('id, reference_no')
+      .in('id', ids)
+      .in('status', ['pending_verification', 'pending_approval']),
+  );
+  if (error) throw error;
+  const pending = (data ?? []) as { id: string; reference_no: string | null }[];
+  const deleted: string[] = [];
+  for (const row of pending) {
+    const { error: delErr } = await db.rpc('soft_delete_finance_record', {
+      p_reference_type: 'income_approval',
+      p_reference_id: row.id,
+      p_reason: reason,
+      p_actor_id: actor.uid,
+      p_actor_name: actor.name,
+      p_query_id: null,
+      p_query_no: null,
+    });
+    if (delErr) throw delErr;
+    deleted.push(row.reference_no ?? row.id);
+  }
+  const found = new Set(pending.map((r) => r.id));
+  return { deleted, skipped: ids.filter((id) => !found.has(id)) };
+}
+
 /** date-string stepping, same technique `businessDateSeries` already uses below. */
 function stepDateStr(dateStr: string, days: number): string {
   return new Date(new Date(`${dateStr}T00:00:00Z`).getTime() + days * 86_400_000).toISOString().slice(0, 10);
