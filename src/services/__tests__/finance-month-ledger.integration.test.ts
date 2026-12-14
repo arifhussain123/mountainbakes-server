@@ -25,6 +25,7 @@ import { businessDateStr } from '../../shared';
 const PRISMA = join(__dirname, '../../../prisma/migrations');
 const BASELINE = readFileSync(join(PRISMA, '0_baseline/migration.sql'), 'utf8');
 const MIGRATION = readFileSync(join(PRISMA, '20261214000001_finance_month_ledger/migration.sql'), 'utf8');
+const NO_OPENING = readFileSync(join(PRISMA, '20261214000002_freeze_month_without_opening/migration.sql'), 'utf8');
 const AUTH = readFileSync(join(__dirname, '../../../db/history/migrations/20261009000149_custom_auth.sql'), 'utf8');
 
 function lift(head: string, tail: string): string {
@@ -75,6 +76,8 @@ const TOKENS: Partial<Record<Who, string>> = {};
 const PAST = Number(businessDateStr().slice(0, 4)) - 1;
 const JULY = `${PAST}-07`;
 const AUGUST = `${PAST}-08`;
+const SEPTEMBER = `${PAST}-09`;
+const OCTOBER = `${PAST}-10`;
 const THIS_MONTH = businessDateStr().slice(0, 7);
 const URL_BASE = '/api/finance/monthly-ledger';
 
@@ -144,6 +147,7 @@ before(async () => {
   EXPENSE_HEAD = heads.rows.find((h) => h.type === 'expense')!.id;
 
   await db.exec(`begin;${MIGRATION}commit;`);
+  await db.exec(`begin;${NO_OPENING}commit;`);
 
   await usePglite(db);
   const prisma = new PrismaClient({ adapter: new PrismaPGlite(db) });
@@ -234,15 +238,34 @@ describe('Monthly Ledger Management', () => {
     assert.equal(total?.[2], 150000.5);
   });
 
-  test('a month cannot be frozen while it has not ended, nor before its opening is approved', async () => {
+  test('a month cannot be frozen while it has not ended', async () => {
     const future = await call('fadmin', 'POST', '/freeze', { month: THIS_MONTH });
     assert.equal(future.status, 409);
     assert.match(future.body.error, /has not ended/);
-
     await call('fadmin', 'POST', '/opening', { month: AUGUST, amount: 1000, approve: false });
-    const draft = await call('fadmin', 'POST', '/freeze', { month: AUGUST });
-    assert.equal(draft.status, 409);
-    assert.match(draft.body.error, /Approve this month's opening/);
+  });
+
+  test('a month with no approved opening freezes with an opening of Rs. 0 (migration 20261214000002)', async () => {
+    // No opening at all.
+    await post(`${SEPTEMBER}-04`, 'income', 900, 'September sale');
+    await post(`${SEPTEMBER}-09`, 'expense', 250, 'September gas');
+    const none = await call('fadmin', 'POST', '/freeze', { month: SEPTEMBER });
+    assert.equal(none.status, 200, JSON.stringify(none.body));
+    assert.equal(none.body.record.closingBalance, 650);
+    assert.equal(none.body.record.openingBalance, null);
+    const sep = (await call('auditor', 'GET', `/?month=${SEPTEMBER}`)).body.ledger;
+    assert.deepEqual([sep.status, sep.openingBalance, sep.closingBalance], ['frozen', 0, 650]);
+
+    // A DRAFT opening is not approved, so it counts as 0 too — and stays a draft.
+    await call('fadmin', 'POST', '/opening', { month: OCTOBER, amount: 500, approve: false });
+    await post(`${OCTOBER}-02`, 'income', 100, 'October sale');
+    const draft = await call('fadmin', 'POST', '/freeze', { month: OCTOBER });
+    assert.equal(draft.status, 200, JSON.stringify(draft.body));
+    assert.equal(draft.body.record.closingBalance, 100);
+    assert.equal(draft.body.record.openingStatus, 'draft');
+    const ev = (await call('owner', 'GET', `/events?month=${OCTOBER}`)).body.events.find((e: Json) => e.action === 'month_frozen');
+    assert.equal(ev.newValues.openingBalance, 0);
+    assert.equal(ev.newValues.openingApproved, false);
   });
 
   test('Freeze & Close July snapshots the closing and records who froze it', async () => {
@@ -326,7 +349,7 @@ describe('Monthly Ledger Management', () => {
     assert.ok(rows[0]!.n >= 6);
 
     const history = (await call('auditor', 'GET', '/history')).body.months.map((m: Json) => [m.month, m.status]);
-    assert.deepEqual(history, [[AUGUST, 'open'], [JULY, 'frozen']]);
+    assert.deepEqual(history, [[OCTOBER, 'frozen'], [SEPTEMBER, 'frozen'], [AUGUST, 'open'], [JULY, 'frozen']]);
   });
 
   test('roles: Finance IDs view and export; only Admin / Finance Admin change; Branch, Production and Store get nothing', async () => {
