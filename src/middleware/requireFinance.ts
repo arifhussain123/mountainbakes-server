@@ -1,6 +1,6 @@
 import { Response, NextFunction } from 'express';
 import type { AuthRequest } from './auth';
-import { financeCan, financeCanReview, financeHelpDeskCan, isFinanceRole, type FinancePermission } from '../shared';
+import { canManageMonthLedger, financeCan, financeCanReview, financeHelpDeskCan, isFinanceRole, type FinancePermission } from '../shared';
 import { getFinanceSettings } from '../services/finance-settings.service';
 
 /**
@@ -242,6 +242,26 @@ export function requireIncomeVerifier() {
       res.status(403).json({
         error: 'Forbidden: only a Super Admin, Finance Admin or Finance Manager may verify branch income.',
       });
+      return;
+    }
+    next();
+  };
+}
+
+/**
+ * Monthly Ledger Management's admin acts — set / approve a month's opening
+ * balance, freeze and reopen a month: Super Admin and Finance Admin only
+ * (owner's decision, 2026-12-14). Deliberately NOT gated on the
+ * `allowSuperAdminWrite` toggle: the owner handed these to Admin outright.
+ */
+export function requireMonthLedgerAdmin() {
+  return (req: AuthRequest, res: Response, next: NextFunction) => {
+    if (!req.user) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    if (!canManageMonthLedger(req.user.role)) {
+      res.status(403).json({ error: 'Forbidden: only Admin and Finance Admin may change the Monthly Ledger.' });
       return;
     }
     next();
