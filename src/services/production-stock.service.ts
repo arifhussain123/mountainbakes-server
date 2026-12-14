@@ -248,17 +248,39 @@ export async function commitProductionSaleTransaction(params: {
  * approved_qty was never written.
  */
 export async function getOutstandingDemand(): Promise<Map<string, number>> {
+  const { current, earlier } = await getOutstandingDemandByMonth(null);
+  const out = new Map(current);
+  for (const [id, qty] of earlier) out.set(id, (out.get(id) ?? 0) + qty);
+  return out;
+}
+
+/**
+ * The same outstanding claim, split by the month the demand was RAISED in
+ * (`business_date`): `current` is demands raised on or after `monthStart`,
+ * `earlier` is the ones still open from a previous month. The Production Stock
+ * page counts Branch Demand month by month and shows what an earlier month left
+ * open in its own column, so a demand is never in both.
+ *
+ * `monthStart` null puts everything in `current`.
+ */
+export async function getOutstandingDemandByMonth(
+  monthStart: string | null,
+): Promise<{ current: Map<string, number>; earlier: Map<string, number> }> {
   const { data, error } = await db
     .from('production_orders')
-    .select('status, items:production_order_items(product_id, qty, approved_qty)')
+    .select('status, business_date, items:production_order_items(product_id, qty, approved_qty)')
     .in('status', ['pending', 'awaiting_verification']);
   if (error) throw error;
 
-  const out = new Map<string, number>();
+  const current = new Map<string, number>();
+  const earlier = new Map<string, number>();
   for (const o of (data ?? []) as unknown as {
     status: string;
+    business_date: string | null;
     items: { product_id: string | null; qty: number | string; approved_qty: number | string | null }[];
   }[]) {
+    const raised = o.business_date ? String(o.business_date).slice(0, 10) : null;
+    const target = monthStart && raised && raised < monthStart ? earlier : current;
     for (const it of o.items ?? []) {
       if (!it.product_id) continue;
       // A reviewed order claims what Production agreed to send; a pending one
@@ -266,10 +288,24 @@ export async function getOutstandingDemand(): Promise<Map<string, number>> {
       const qty =
         o.status === 'pending' ? Number(it.qty ?? 0) : Number(it.approved_qty ?? it.qty ?? 0);
       if (!qty) continue;
-      out.set(it.product_id, (out.get(it.product_id) ?? 0) + qty);
+      target.set(it.product_id, (target.get(it.product_id) ?? 0) + qty);
     }
   }
-  return out;
+  return { current, earlier };
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** 'Nov 2026' for any date in December 2026: the month previousMonthBalance closes. */
+export function previousMonthLabel(date: string): string {
+  const y = Number(date.slice(0, 4));
+  const m = Number(date.slice(5, 7)); // 1-12
+  return m === 1 ? `Dec ${y - 1}` : `${MONTHS[m - 2]} ${y}`;
+}
+
+/** 'YYYY-MM-01' for a 'YYYY-MM-DD' business date. */
+export function monthStartOf(date: string): string {
+  return `${date.slice(0, 7)}-01`;
 }
 
 // ── Summing the ledger in the database ───────────────────────────────────────
@@ -329,6 +365,22 @@ async function ledgerSumsByType(where: LedgerCond): Promise<LedgerSum[]> {
 }
 
 /**
+ * The one arithmetic every Production Stock figure set uses (month-wise):
+ *
+ *   totalStock = opening + prepared − approved demand        (this month only)
+ *   balance    = previousMonthBalance + opening + prepared + fromReturns
+ *                + adjustment − approved demand − sold       (the real shelf)
+ *   available  = balance − branchDemand − previousMonthDemand
+ */
+function foldFigures(f: ProductionStockFigures): void {
+  f.totalStock = f.opening + f.preparedToday - f.demandFulfilled;
+  f.balance =
+    f.previousMonthBalance + f.opening + f.preparedToday + f.returnTransferIn + f.returned +
+    f.adjustment - f.demandFulfilled - f.soldToday;
+  f.available = f.balance - f.branchDemand - f.previousMonthDemand;
+}
+
+/**
  * Build the Production Stock table for a Karachi business day.
  *
  * Returns the nine figures the page shows, per product, all folded out of
@@ -369,14 +421,26 @@ export async function getProductionStockRows(date: string = businessDateStr()): 
  */
 export async function getProductionStockWindowRows(from: string, to: string): Promise<ProductionStockRow[]> {
   const date = to;
-  const [products, prior, history, demand] = await Promise.all([
+  // MONTH-WISE (2026-12-14). Opening, Total Stock and Branch Demand count from
+  // the 1st of the month; whatever earlier months left is carried in its own
+  // figures (previousMonthBalance / previousMonthDemand) instead of being folded
+  // into this month's. Balance still includes the carry, so it stays the real
+  // shelf figure the counter sells against.
+  const monthStart = monthStartOf(from);
+  const [products, carried, prior, history, demand] = await Promise.all([
     db.from('products').select('id, name, stock_code, is_active, category_id, category_name'),
-    ledgerSums({ column: 'business_date', op: 'lt', value: from }),
+    ledgerSums({ column: 'business_date', op: 'lt', value: monthStart }),
+    from > monthStart
+      ? ledgerSums({ and: [
+          { column: 'business_date', op: 'gte', value: monthStart },
+          { column: 'business_date', op: 'lt', value: from },
+        ] })
+      : Promise.resolve([] as LedgerSum[]),
     ledgerSumsByType({ and: [
       { column: 'business_date', op: 'gte', value: from },
       { column: 'business_date', op: 'lte', value: to },
     ] }),
-    getOutstandingDemand(),
+    getOutstandingDemandByMonth(monthStart),
   ]);
   if (products.error) throw products.error;
 
@@ -397,6 +461,8 @@ export async function getProductionStockWindowRows(from: string, to: string): Pr
         productName: meta?.name ?? fallbackName,
         categoryId: meta?.category_id ?? null,
         categoryName: meta?.category_name ?? null,
+        previousMonthBalance: 0,
+        previousMonthDemand: 0,
         opening: 0,
         preparedToday: 0,
         totalStock: 0,
@@ -415,11 +481,16 @@ export async function getProductionStockWindowRows(from: string, to: string): Pr
     return r;
   };
 
-  // ── Opening: everything the ledger booked BEFORE this day ──────────────────
-  // This is the previous business day's closing balance by construction. No
-  // snapshot, no reset, no 2 AM job — which matters, because the node-cron
-  // schedulers in this project are all commented out and a job-based
-  // carry-forward would silently never run.
+  // ── Last month's balance: everything booked BEFORE the 1st of the month ────
+  for (const h of carried) {
+    rowFor(h.productId).previousMonthBalance += h.delta;
+  }
+
+  // ── Opening: what THIS month booked before the day ─────────────────────────
+  // previousMonthBalance + opening is the previous business day's closing
+  // balance by construction. No snapshot, no reset, no 2 AM job — which matters,
+  // because the node-cron schedulers in this project are all commented out and a
+  // job-based carry-forward would silently never run.
   for (const h of prior) {
     rowFor(h.productId).opening += h.delta;
   }
@@ -447,18 +518,20 @@ export async function getProductionStockWindowRows(from: string, to: string): Pr
   // live queue describes no moment that day ever had, and a shortage chip against
   // last Tuesday would be meaningless.
   if (date === businessDateStr()) {
-    for (const [productId, qty] of demand) {
+    for (const [productId, qty] of demand.current) {
       if (qty) rowFor(productId).branchDemand += qty;
+    }
+    for (const [productId, qty] of demand.earlier) {
+      if (qty) rowFor(productId).previousMonthDemand += qty;
     }
   }
 
   // ── Fold the row up ────────────────────────────────────────────────────────
-  //     totalStock = opening + prepared − fulfilled
-  //                  (what is on the shelf once today's batches are in and the
-  //                  branches' verified deliveries are out)
-  //     balance    = opening + prepared + returnTransferIn + returned + adjustment
-  //                  − fulfilled − sold
-  //     available  = balance − branchDemand
+  //     totalStock = opening + prepared − fulfilled   (this month only)
+  //     balance    = previousMonthBalance + opening + prepared + returnTransferIn
+  //                  + returned + adjustment − fulfilled − sold
+  //     available  = balance − branchDemand − previousMonthDemand
+  // (foldFigures holds the arithmetic.)
   //
   // `adjustment` is signed, so the spec's "+ positive − negative" is one addition.
   // Every figure is counted EXACTLY once.
@@ -470,19 +543,15 @@ export async function getProductionStockWindowRows(from: string, to: string): Pr
   // OUTSTANDING DEMAND IS NOT IN THE BALANCE. A branch asking for goods does not
   // consume them — the units are still on the shelf until the branch verifies the
   // delivery, which is what `demandFulfilled` counts. That also makes `balance`
-  // exactly Σ delta over the ledger, which is why tomorrow's `opening` is today's
-  // balance with no further work.
+  // exactly Σ delta over the ledger, which is why tomorrow's previousMonthBalance +
+  // opening is today's balance with no further work.
   for (const row of rows.values()) {
-    row.totalStock = row.opening + row.preparedToday - row.demandFulfilled;
-    row.balance =
-      row.opening + row.preparedToday + row.returnTransferIn + row.returned + row.adjustment -
-      row.demandFulfilled - row.soldToday;
-    row.available = row.balance - row.branchDemand;
-    row.status = productionStockStatus(row.balance, row.branchDemand);
+    foldFigures(row);
+    row.status = productionStockStatus(row.balance, row.branchDemand + row.previousMonthDemand);
   }
 
   const carriesFigures = (r: ProductionStockRow): boolean =>
-    r.opening !== 0 || r.preparedToday !== 0 || r.branchDemand !== 0 ||
+    r.previousMonthBalance !== 0 || r.previousMonthDemand !== 0 || r.opening !== 0 || r.preparedToday !== 0 || r.branchDemand !== 0 ||
     r.demandFulfilled !== 0 || r.soldToday !== 0 || r.returnTransferIn !== 0 ||
     r.returned !== 0 || r.adjustment !== 0;
 
@@ -506,13 +575,21 @@ export async function getProductionStockFigures(
   date: string = businessDateStr(),
 ): Promise<ProductionStockFigures> {
   const mine: LedgerCond = { column: 'product_id', op: 'eq', value: productId };
-  const [prior, history, demand] = await Promise.all([
-    ledgerSums({ and: [mine, { column: 'business_date', op: 'lt', value: date }] }),
+  const monthStart = monthStartOf(date);
+  const [carried, prior, history, demand] = await Promise.all([
+    ledgerSums({ and: [mine, { column: 'business_date', op: 'lt', value: monthStart }] }),
+    date > monthStart
+      ? ledgerSums({ and: [mine,
+          { column: 'business_date', op: 'gte', value: monthStart },
+          { column: 'business_date', op: 'lt', value: date }] })
+      : Promise.resolve([] as LedgerSum[]),
     ledgerSumsByType({ and: [mine, { column: 'business_date', op: 'eq', value: date }] }),
-    getOutstandingDemand(),
+    getOutstandingDemandByMonth(monthStart),
   ]);
 
   const figures: ProductionStockFigures = {
+    previousMonthBalance: 0,
+    previousMonthDemand: 0,
     opening: 0,
     preparedToday: 0,
     totalStock: 0,
@@ -526,6 +603,9 @@ export async function getProductionStockFigures(
     available: 0,
   };
 
+  for (const h of carried) {
+    figures.previousMonthBalance += h.delta;
+  }
   for (const h of prior) {
     figures.opening += h.delta;
   }
@@ -538,14 +618,13 @@ export async function getProductionStockFigures(
     else if (h.type === 'sale') figures.soldToday -= delta;
     else if (h.type === 'adjustment') figures.adjustment += delta;
   }
-  if (date === businessDateStr()) figures.branchDemand = demand.get(productId) ?? 0;
+  if (date === businessDateStr()) {
+    figures.branchDemand = demand.current.get(productId) ?? 0;
+    figures.previousMonthDemand = demand.earlier.get(productId) ?? 0;
+  }
 
-  // Same arithmetic as getProductionStockRows — see the comment there.
-  figures.totalStock = figures.opening + figures.preparedToday - figures.demandFulfilled;
-  figures.balance =
-    figures.opening + figures.preparedToday + figures.returnTransferIn + figures.returned +
-    figures.adjustment - figures.demandFulfilled - figures.soldToday;
-  figures.available = figures.balance - figures.branchDemand;
+  // Same arithmetic as getProductionStockRows.
+  foldFigures(figures);
   return figures;
 }
 
@@ -667,7 +746,11 @@ export async function applyProductionStockCorrection(params: {
     // so opening is that identity rearranged.
     const opening =
       balance - preparedToday - returned - adjustment + demandFulfilled + soldToday;
+    // The RPC cannot split the opening by month, so the whole carry sits in
+    // `opening` here; the caller re-reads the live, month-split row afterwards.
     return {
+      previousMonthBalance: 0,
+      previousMonthDemand: 0,
       opening,
       preparedToday,
       totalStock: opening + preparedToday - demandFulfilled,

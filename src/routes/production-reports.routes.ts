@@ -3,7 +3,7 @@ import { dbFor, getPrisma, maxRows } from '../db';
 import { authenticate, type AuthRequest } from '../middleware/auth';
 import { requireRole } from '../middleware/requireRole';
 import { businessDateStr, businessDaysAgoStr, toPaisa } from '../shared';
-import { getProductionStockWindowRows } from '../services/production-stock.service';
+import { getProductionStockWindowRows, previousMonthLabel } from '../services/production-stock.service';
 import { getReturnStockRows } from '../services/return-stock.service';
 import { genericPDF, genericExcel, genericExcelMultiSheet, genericCSV, type ExcelColumn, type ExcelSheet } from '../services/production-export.service';
 import { getPreviousOrderBalance } from '../services/previous-balance.service';
@@ -899,11 +899,14 @@ export async function buildReport(
       // Stock (plus the pre-migration-139 automatic credit on old days). Branch
       // Return Stock itself is a different inventory and has its own report.
       const rows = await getProductionStockWindowRows(fromStr, toStr);
+      // Month-wise: Opening / Total Stock / Branch Demand count from the 1st of
+      // From's month; what earlier months left is in its own named columns.
+      const prevMonth = previousMonthLabel(fromStr);
       return {
         title: fromStr === toStr ? `Production Stock — ${fromStr}` : `Production Stock — ${fromStr} to ${toStr}`,
         headers: [
-          'Product', `Opening Stock (${fromStr})`, 'Prepared Stock', 'Delivered to Branches', 'Total Stock',
-          'Branch Demand Stock', 'Sale', 'From Returns', 'Adjustment', `Closing Stock (${toStr})`,
+          'Product', `${prevMonth} Balance`, `Opening Stock (${fromStr})`, 'Prepared Stock', 'Delivered to Branches', 'Total Stock',
+          'Branch Demand Stock', `${prevMonth} Pending Demand`, 'Sale', 'From Returns', 'Adjustment', `Closing Stock (${toStr})`,
         ],
         // "Delivered to Branches" is the verified deliveries in the window — the
         // outflow that makes Opening + Prepared + From Returns + Adjustment
@@ -911,11 +914,13 @@ export async function buildReport(
         // still OWED, so it is only filled when the window ends today.
         rows: rows.map((r) => [
           r.productName,
+          r.previousMonthBalance,
           r.opening,
           r.preparedToday,
           r.demandFulfilled,
           r.totalStock,
           r.branchDemand,
+          r.previousMonthDemand,
           r.soldToday,
           r.returnTransferIn + r.returned,
           r.adjustment,

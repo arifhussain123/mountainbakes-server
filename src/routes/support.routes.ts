@@ -43,6 +43,7 @@ import {
   applyProductionStockMovement,
   CorrectionUnavailableError,
   getProductionStockFigures,
+  previousMonthLabel,
   type ProductionStockCorrectionTargets,
   type ProductionStockCorrectionResult,
 } from '../services/production-stock.service';
@@ -573,10 +574,12 @@ async function resolveReference(
     // what the Production Stock page shows, what the counter sells against, and
     // therefore the only thing a query raised from either can be about.
     fields.push(
-      { label: 'Opening Stock', value: String(f.opening) },
+      { label: `${previousMonthLabel(today)} Balance`, value: String(f.previousMonthBalance) },
+      { label: 'Opening Stock (this month)', value: String(f.opening) },
       { label: 'Prepared Stock', value: String(f.preparedToday) },
       { label: 'Total Stock', value: String(f.totalStock) },
-      { label: 'Branch Demand Stock (outstanding)', value: String(f.branchDemand) },
+      { label: 'Branch Demand Stock (outstanding, this month)', value: String(f.branchDemand) },
+      { label: `${previousMonthLabel(today)} Pending Demand`, value: String(f.previousMonthDemand) },
       { label: '  · outstanding (not yet verified)', value: String(f.branchDemand) },
       { label: '  · fulfilled (verified out)', value: String(f.demandFulfilled) },
       { label: 'Sale', value: String(f.soldToday) },
