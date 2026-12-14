@@ -20,3 +20,9 @@ export const ReopenMonthSchema = z.object({
 
 export type SetMonthOpeningInput = z.infer<typeof SetMonthOpeningSchema>;
 export type ReopenMonthInput = z.infer<typeof ReopenMonthSchema>;
+
+/** Soft-delete branch income approvals still pending (Pending Approvals' Delete). */
+export const DeletePendingBranchIncomeSchema = z.object({
+  ids: z.array(z.string().uuid()).min(1).max(500),
+  reason: z.string().trim().min(5, 'Give a reason of at least 5 characters').max(500),
+});

@@ -26,6 +26,11 @@ const PRISMA = join(__dirname, '../../../prisma/migrations');
 const BASELINE = readFileSync(join(PRISMA, '0_baseline/migration.sql'), 'utf8');
 const MIGRATION = readFileSync(join(PRISMA, '20261214000001_finance_month_ledger/migration.sql'), 'utf8');
 const NO_OPENING = readFileSync(join(PRISMA, '20261214000002_freeze_month_without_opening/migration.sql'), 'utf8');
+const SOFT_DELETE_SRC = readFileSync(join(PRISMA, '20261111000005_query_delete_ledger_payroll_only/migration.sql'), 'utf8');
+const SOFT_DELETE = SOFT_DELETE_SRC.slice(
+  SOFT_DELETE_SRC.indexOf('create or replace function public.soft_delete_finance_record('),
+  SOFT_DELETE_SRC.indexOf('$$;', SOFT_DELETE_SRC.indexOf('create or replace function public.soft_delete_finance_record(')) + 3,
+);
 const AUTH = readFileSync(join(__dirname, '../../../db/history/migrations/20261009000149_custom_auth.sql'), 'utf8');
 
 function lift(head: string, tail: string): string {
@@ -149,6 +154,7 @@ before(async () => {
 
   await db.exec(`begin;${MIGRATION}commit;`);
   await db.exec(`begin;${NO_OPENING}commit;`);
+  await db.exec(SOFT_DELETE);
 
   await usePglite(db);
   const prisma = new PrismaClient({ adapter: new PrismaPGlite(db) });
@@ -376,6 +382,30 @@ describe('Monthly Ledger Management', () => {
     // Undated (the Daily Ledger / mobile list): no branch_income kind.
     const all = ((await (await fetch(`${base}/api/finance/pending-approvals`, { headers: { Authorization: `Bearer ${TOKENS.auditor}` } })).json()) as Json).items;
     assert.ok(all.every((i: Json) => i.kind !== 'branch_income'));
+  });
+
+  test('Admin can soft-delete a pending branch income approval; the record stays, stamped', async () => {
+    const res0 = await fetch(`${base}/api/finance/pending-approvals?from=${JUNE}-01&to=${JUNE}-30`, { headers: { Authorization: `Bearer ${TOKENS.auditor}` } });
+    const income = ((await res0.json()) as Json).items.find((i: Json) => i.kind === 'branch_income');
+    assert.ok(income, 'the June branch income approval is listed');
+
+    const del = (who: Who, body: unknown) => fetch(`${base}/api/finance/pending-approvals/branch-income/delete`, {
+      method: 'POST', headers: { Authorization: `Bearer ${TOKENS[who]}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    assert.equal((await del('auditor', { ids: [income.id], reason: 'stale approval' })).status, 403);
+    assert.equal((await del('fadmin', { ids: [income.id], reason: '' })).status, 400);
+    const ok = await del('fadmin', { ids: [income.id], reason: 'Old approval, superseded by cash transfers' });
+    assert.equal(ok.status, 200);
+    const result = (await ok.json()) as Json;
+    assert.equal(result.deleted.length, 1);
+
+    // Gone from the list and from June's count; still in the table, stamped.
+    assert.equal((await call('auditor', 'GET', `/?month=${JUNE}`)).body.ledger.pendingCount, 1);
+    const { rows } = await db.query<{ deleted_by_name: string; delete_reason: string }>(
+      'select deleted_by_name, delete_reason from finance_income_approvals where id = $1', [income.id]);
+    assert.deepEqual(rows[0], { deleted_by_name: 'fadmin@mb.test', delete_reason: 'Old approval, superseded by cash transfers' });
+    // A second delete skips it rather than stamping again.
+    assert.deepEqual(((await (await del('fadmin', { ids: [income.id], reason: 'again please' })).json()) as Json).skipped, [income.id]);
   });
 
   test('roles: Finance IDs view and export; only Admin / Finance Admin change; Branch, Production and Store get nothing', async () => {

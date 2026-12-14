@@ -1,10 +1,11 @@
 import { Router } from 'express';
 import { authenticate, type AuthRequest } from '../middleware/auth';
-import { requireFinance } from '../middleware/requireFinance';
+import { requireFinance, requireMonthLedgerAdmin } from '../middleware/requireFinance';
 import { validate } from '../middleware/validate';
 import {
   AdjustLedgerEntrySchema,
   DeleteLedgerEntrySchema,
+  DeletePendingBranchIncomeSchema,
   EditLedgerEntrySchema,
   businessDateStr,
   CloseFinanceDaySchema,
@@ -32,6 +33,7 @@ import {
   listDayClosings,
   listLedgerHeads,
   listPendingApprovals,
+  deletePendingBranchIncome,
   queryLedger,
   updateLedgerHead,
 } from '../services/finance-ledger.service';
@@ -98,6 +100,28 @@ router.get('/pending-approvals', requireFinance('view'), async (req: AuthRequest
     next(err);
   }
 });
+
+// POST /pending-approvals/branch-income/delete {ids, reason} — soft-delete
+// branch income approvals still waiting (no screen decides them any more).
+// Super Admin + Finance Admin; each one is stamped, never destroyed, and the
+// Audit Trail records it.
+router.post(
+  '/pending-approvals/branch-income/delete',
+  requireMonthLedgerAdmin(),
+  validate(DeletePendingBranchIncomeSchema),
+  async (req: AuthRequest, res, next) => {
+    try {
+      const { ids, reason } = req.body as { ids: string[]; reason: string };
+      const result = await deletePendingBranchIncome(ids, reason.trim(), actorOf(req));
+      for (const ref of result.deleted) {
+        await logFinanceAudit(req, { entity: 'income_approval', entityRef: ref, action: 'deleted', newValues: { reason: reason.trim() } });
+      }
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
