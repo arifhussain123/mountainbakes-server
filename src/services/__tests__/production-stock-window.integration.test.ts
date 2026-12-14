@@ -55,7 +55,7 @@ before(async () => {
       ref_id text not null, business_date date not null, created_at timestamptz default now(), branch_id uuid,
       production_order_id uuid, created_by uuid, created_by_name text, reason text, remarks text,
       transaction_no text, metadata jsonb);
-    create table production_orders (id uuid primary key default gen_random_uuid(), status branch_production_order_status not null);
+    create table production_orders (id uuid primary key default gen_random_uuid(), status branch_production_order_status not null, business_date date);
     create table production_order_items (
       id uuid primary key default gen_random_uuid(), production_order_id uuid not null references production_orders(id), product_id uuid,
       qty numeric(14,3) not null, approved_qty numeric(14,3));
@@ -79,6 +79,11 @@ before(async () => {
   await move(BUN, 'return_transfer', 3, '2026-11-03');
   // Rusk: 30 prepared on 1 Nov, nothing after.
   await move(RUSK, 'prepare', 30, '2026-11-01');
+  // December: Bun +12 prepared, −7 delivered on 1 Dec; +4 prepared, −2 sold on 2 Dec.
+  await move(BUN, 'prepare', 12, '2026-12-01');
+  await move(BUN, 'transfer_out', -7, '2026-12-01');
+  await move(BUN, 'prepare', 4, '2026-12-02');
+  await move(BUN, 'sale', -2, '2026-12-02');
 
   await usePglite(db);
   svc = await import('../production-stock.service');
@@ -129,5 +134,49 @@ describe('Production Stock over a window', () => {
     const f = await svc.getProductionStockFigures(BUN, '2026-11-03');
     assert.deepEqual([f.opening, f.preparedToday, f.balance], [19, 6, 18]);
     assert.equal(f.totalStock, 15);
+  });
+
+  test('month-wise: a new month opens at 0 and carries the last month in its own figure', async () => {
+    const first = row(await svc.getProductionStockRows('2026-12-01'), BUN);
+    // Bun closed November at 18.
+    assert.equal(first.previousMonthBalance, 18);
+    assert.equal(first.opening, 0);
+    assert.equal(first.totalStock, 12 - 7);
+    assert.equal(first.balance, 18 + 12 - 7);
+
+    const second = row(await svc.getProductionStockRows('2026-12-02'), BUN);
+    assert.equal(second.previousMonthBalance, 18);
+    assert.equal(second.opening, 5); // December's own 1 Dec close
+    assert.equal(second.totalStock, 5 + 4);
+    assert.equal(second.balance, 18 + 5 + 4 - 2);
+
+    // Rusk did nothing in December, but its November balance still shows.
+    const rusk = row(await svc.getProductionStockRows('2026-12-02'), RUSK);
+    assert.deepEqual([rusk.previousMonthBalance, rusk.opening, rusk.totalStock, rusk.balance], [30, 0, 0, 30]);
+
+    const f = await svc.getProductionStockFigures(BUN, '2026-12-02');
+    assert.deepEqual([f.previousMonthBalance, f.opening, f.totalStock, f.balance], [18, 5, 9, 25]);
+
+    // November dates are untouched: nothing before 1 Nov, so no carry.
+    assert.equal(row(await svc.getProductionStockRows('2026-11-03'), BUN).previousMonthBalance, 0);
+  });
+
+  test('outstanding demand splits by the month it was raised in', async () => {
+    const { rows: [old] } = await db.query<{ id: string }>(
+      `insert into production_orders (status, business_date) values ('pending', '2026-11-28') returning id`);
+    const { rows: [cur] } = await db.query<{ id: string }>(
+      `insert into production_orders (status, business_date) values ('awaiting_verification', '2026-12-02') returning id`);
+    await db.query(`insert into production_order_items (production_order_id, product_id, qty) values ($1, $2, 6)`, [old!.id, BUN]);
+    await db.query(`insert into production_order_items (production_order_id, product_id, qty, approved_qty) values ($1, $2, 9, 8)`, [cur!.id, BUN]);
+
+    const split = await svc.getOutstandingDemandByMonth('2026-12-01');
+    assert.equal(split.current.get(BUN), 8);
+    assert.equal(split.earlier.get(BUN), 6);
+    assert.equal((await svc.getOutstandingDemand()).get(BUN), 14);
+  });
+
+  test('previous month label', () => {
+    assert.equal(svc.previousMonthLabel('2026-12-14'), 'Nov 2026');
+    assert.equal(svc.previousMonthLabel('2027-01-01'), 'Dec 2026');
   });
 });

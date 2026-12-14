@@ -577,6 +577,22 @@ export async function closeFinanceDay(
     throw Object.assign(new Error('A future business date cannot be closed.'), { status: 400 });
   }
 
+  // A day inside a frozen month cannot be closed: closing locks its ledger
+  // rows, and the month's freeze guard refuses every write to them.
+  const { data: frozen, error: frozenErr } = await db
+    .from('finance_month_ledgers')
+    .select('month')
+    .eq('month', `${businessDate.slice(0, 7)}-01`)
+    .eq('status', 'frozen')
+    .maybeSingle();
+  if (frozenErr && frozenErr.code !== '42P01') throw frozenErr;
+  if (frozen) {
+    throw Object.assign(
+      new Error(`The finance month ${businessDate.slice(0, 7)} is frozen. Ask an Admin to reopen it before closing a day in it.`),
+      { status: 409 },
+    );
+  }
+
   const existing = await getDayClosing(businessDate);
   if (existing.status === 'closed') {
     throw Object.assign(new Error(`The finance day ${businessDate} is already closed.`), { status: 409 });
@@ -650,33 +666,45 @@ export async function closeFinanceDay(
 
 /** Salaries carry no business_date, so they are excluded from the day check. */
 async function countPendingForDate(businessDate: string): Promise<number> {
+  return countPendingBetween(businessDate, businessDate);
+}
+
+/**
+ * The same count over a From–To range — the Monthly Ledger refuses to freeze a
+ * month while any of it is still waiting, for the same reason a day close does.
+ */
+export async function countPendingBetween(from: string, to: string): Promise<number> {
   const [txns, partners, advances, income] = await Promise.all([
     withoutDeleted(
       db
         .from('finance_transactions')
         .select('id', { count: 'exact', head: true })
-        .eq('business_date', businessDate)
+        .gte('business_date', from)
+        .lte('business_date', to)
         .in('status', ['draft', 'pending_approval']),
     ),
     withoutDeleted(
       db
         .from('partner_expenses')
         .select('id', { count: 'exact', head: true })
-        .eq('business_date', businessDate)
+        .gte('business_date', from)
+        .lte('business_date', to)
         .in('status', ['draft', 'pending_approval']),
     ),
     withoutDeleted(
       db
         .from('employee_advances')
         .select('id', { count: 'exact', head: true })
-        .eq('business_date', businessDate)
+        .gte('business_date', from)
+        .lte('business_date', to)
         .in('status', ['draft', 'pending_approval']),
     ),
     withoutDeleted(
       db
         .from('finance_income_approvals')
         .select('id', { count: 'exact', head: true })
-        .eq('business_date', businessDate)
+        .gte('business_date', from)
+        .lte('business_date', to)
         .in('status', ['pending_verification', 'pending_approval']),
     ),
   ]);

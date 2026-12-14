@@ -1021,7 +1021,9 @@ export type FinanceAuditAction =
   // Migration 106 — the query as a fed record.
   | 'amended'
   | 'restored'
-  | 'recreated';
+  | 'recreated'
+  // Monthly Ledger Management.
+  | 'frozen';
 
 export type FinanceAuditEntity =
   | 'ledger_entry'
@@ -1043,7 +1045,9 @@ export type FinanceAuditEntity =
   | 'branch_account'
   // Refundable & Receivable Loans: clients and register entries.
   | 'loan_client'
-  | 'loan_entry';
+  | 'loan_entry'
+  // Monthly Ledger Management: opening balance, freeze, reopen.
+  | 'month_closing';
 
 export interface FinanceAuditLog {
   id: string;

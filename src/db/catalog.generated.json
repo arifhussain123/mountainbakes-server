@@ -5078,6 +5078,37 @@
     "volatility": "v"
    }
   ],
+  "finance_approve_month_opening": [
+   {
+    "args": [
+     {
+      "hasDefault": false,
+      "name": "p_month",
+      "type": "date"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_actor_id",
+      "type": "uuid"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_actor_name",
+      "type": "text"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_actor_role",
+      "type": "text"
+     }
+    ],
+    "name": "finance_approve_month_opening",
+    "returnType": "jsonb",
+    "returns": "scalar",
+    "returnsSet": false,
+    "volatility": "v"
+   }
+  ],
   "finance_dashboard_records": [
    {
     "args": [
@@ -5148,6 +5179,37 @@
     "returns": "composite",
     "returnsSet": true,
     "volatility": "s"
+   }
+  ],
+  "finance_freeze_month": [
+   {
+    "args": [
+     {
+      "hasDefault": false,
+      "name": "p_month",
+      "type": "date"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_actor_id",
+      "type": "uuid"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_actor_name",
+      "type": "text"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_actor_role",
+      "type": "text"
+     }
+    ],
+    "name": "finance_freeze_month",
+    "returnType": "jsonb",
+    "returns": "scalar",
+    "returnsSet": false,
+    "volatility": "v"
    }
   ],
   "finance_ledger_totals": [
@@ -5303,6 +5365,22 @@
     "volatility": "s"
    }
   ],
+  "finance_month_totals": [
+   {
+    "args": [
+     {
+      "hasDefault": false,
+      "name": "p_month",
+      "type": "date"
+     }
+    ],
+    "name": "finance_month_totals",
+    "returnType": "record",
+    "returns": "composite",
+    "returnsSet": true,
+    "volatility": "s"
+   }
+  ],
   "finance_monthly_dashboard": [
    {
     "args": [
@@ -5332,6 +5410,93 @@
     "returns": "scalar",
     "returnsSet": false,
     "volatility": "s"
+   }
+  ],
+  "finance_reopen_month": [
+   {
+    "args": [
+     {
+      "hasDefault": false,
+      "name": "p_month",
+      "type": "date"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_reason",
+      "type": "text"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_actor_id",
+      "type": "uuid"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_actor_name",
+      "type": "text"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_actor_role",
+      "type": "text"
+     }
+    ],
+    "name": "finance_reopen_month",
+    "returnType": "jsonb",
+    "returns": "scalar",
+    "returnsSet": false,
+    "volatility": "v"
+   }
+  ],
+  "finance_set_month_opening": [
+   {
+    "args": [
+     {
+      "hasDefault": false,
+      "name": "p_month",
+      "type": "date"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_amount",
+      "type": "numeric"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_remarks",
+      "type": "text"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_reason",
+      "type": "text"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_approve",
+      "type": "boolean"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_actor_id",
+      "type": "uuid"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_actor_name",
+      "type": "text"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_actor_role",
+      "type": "text"
+     }
+    ],
+    "name": "finance_set_month_opening",
+    "returnType": "jsonb",
+    "returns": "scalar",
+    "returnsSet": false,
+    "volatility": "v"
    }
   ],
   "finance_ticket_stats": [
@@ -9134,6 +9299,69 @@
     ],
     [
      "voucher_no"
+    ]
+   ]
+  },
+  "finance_month_ledger_events": {
+   "columns": {
+    "id": "uuid",
+    "month": "date",
+    "action": "text",
+    "previous_values": "jsonb",
+    "new_values": "jsonb",
+    "reason": "text",
+    "actor_id": "uuid",
+    "actor_name": "text",
+    "actor_role": "text",
+    "created_at": "timestamp with time zone"
+   },
+   "pk": [
+    "id"
+   ],
+   "unique": [
+    [
+     "id"
+    ]
+   ]
+  },
+  "finance_month_ledgers": {
+   "columns": {
+    "id": "uuid",
+    "month": "date",
+    "opening_balance": "numeric",
+    "opening_remarks": "text",
+    "opening_status": "text",
+    "opening_created_by": "uuid",
+    "opening_created_by_name": "text",
+    "opening_created_at": "timestamp with time zone",
+    "opening_approved_by": "uuid",
+    "opening_approved_by_name": "text",
+    "opening_approved_at": "timestamp with time zone",
+    "status": "text",
+    "is_frozen": "boolean",
+    "total_income": "numeric",
+    "total_expense": "numeric",
+    "closing_balance": "numeric",
+    "entry_count": "integer",
+    "closed_at": "timestamp with time zone",
+    "closed_by": "uuid",
+    "closed_by_name": "text",
+    "reopened_at": "timestamp with time zone",
+    "reopened_by": "uuid",
+    "reopened_by_name": "text",
+    "reopen_reason": "text",
+    "created_at": "timestamp with time zone",
+    "updated_at": "timestamp with time zone"
+   },
+   "pk": [
+    "id"
+   ],
+   "unique": [
+    [
+     "id"
+    ],
+    [
+     "month"
     ]
    ]
   },

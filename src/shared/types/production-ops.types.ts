@@ -107,14 +107,23 @@ export interface ProductionStockHistoryRow {
  * a shortage the floor can act on instead of a negative number with no explanation.
  */
 export interface ProductionStockFigures {
-  /** Previous business day's closing balance. Derived, never stored or reset. */
+  /**
+   * MONTH-WISE (2026-12-14): the closing balance at the end of the PREVIOUS
+   * month (Σ delta before the 1st), shown in its own column with the month's
+   * name. Opening, Total Stock and Branch Demand count from the 1st only.
+   */
+  previousMonthBalance: number;
+  /** Outstanding demand raised in an earlier month (still not verified). Today only. */
+  previousMonthDemand: number;
+  /** What THIS month booked before the day (Σ delta from the 1st). previousMonthBalance + opening = the previous day's closing. */
   opening: number;
   /** Σ prepare deltas on the day — what the floor made. Positive movement. */
   preparedToday: number;
-  /** opening + preparedToday − demandFulfilled: the shelf once the day's batches are in and the branches' verified deliveries are out. */
+  /** opening + preparedToday − demandFulfilled, this month only (previousMonthBalance is not in it). */
   totalStock: number;
   /**
-   * OUTSTANDING branch claim: submitted or approved, not yet verified. Live from
+   * OUTSTANDING branch claim RAISED THIS MONTH: submitted or approved, not yet
+   * verified. Older open demands are `previousMonthDemand`. Live from
    * `production_orders`, not the ledger. Displayed, never subtracted from balance.
    */
   branchDemand: number;
@@ -135,9 +144,9 @@ export interface ProductionStockFigures {
   returned: number;
   /** Σ adjustment on the day. SIGNED: the direction is the information. */
   adjustment: number;
-  /** The ledger's closing balance for the day. Also tomorrow's `opening`. */
+  /** The ledger's closing balance for the day, INCLUDING previousMonthBalance: the real shelf. */
   balance: number;
-  /** balance − branchDemand. What can still be promised or sold. May be negative. */
+  /** balance − branchDemand − previousMonthDemand. What can still be promised or sold. May be negative. */
   available: number;
 }
 
