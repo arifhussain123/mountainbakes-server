@@ -40,7 +40,7 @@ const table = (name: string) => lift(`CREATE TABLE public.${name} (`, '\n);');
 
 const TABLES = [
   'finance_settings', 'finance_day_closings', 'finance_audit_logs', 'ledger_heads', 'ledger_entries',
-  'finance_transactions', 'partner_expenses', 'employee_advances', 'finance_income_approvals',
+  'finance_transactions', 'partner_expenses', 'employee_advances', 'finance_income_approvals', 'salary_payments',
 ];
 
 const STUBS = `
@@ -76,6 +76,7 @@ const TOKENS: Partial<Record<Who, string>> = {};
 const PAST = Number(businessDateStr().slice(0, 4)) - 1;
 const JULY = `${PAST}-07`;
 const AUGUST = `${PAST}-08`;
+const JUNE = `${PAST}-06`;
 const SEPTEMBER = `${PAST}-09`;
 const OCTOBER = `${PAST}-10`;
 const THIS_MONTH = businessDateStr().slice(0, 7);
@@ -137,7 +138,7 @@ before(async () => {
   await db.exec(lift('CREATE FUNCTION public.post_finance_ledger_entry(', '$$;'));
   await db.exec(`begin;${AUTH}commit;`);
   await db.exec(`
-    insert into counters (id, count) values ('finance_receipt_voucher', 0), ('finance_payment_voucher', 0);
+    insert into counters (id, count) values ('finance_receipt_voucher', 0), ('finance_payment_voucher', 0), ('finance_income', 0), ('finance_txn', 0);
     insert into finance_settings default values;
   `);
   const heads = await db.query<{ id: string; type: string }>(`
@@ -167,6 +168,8 @@ before(async () => {
   const app = express();
   app.use(express.json());
   app.use(URL_BASE, router);
+  const { router: finance } = await import('../../routes/finance.routes');
+  app.use('/api/finance', finance);
   app.use(errorHandler);
   server = app.listen(0);
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -350,6 +353,29 @@ describe('Monthly Ledger Management', () => {
 
     const history = (await call('auditor', 'GET', '/history')).body.months.map((m: Json) => [m.month, m.status]);
     assert.deepEqual(history, [[OCTOBER, 'frozen'], [SEPTEMBER, 'frozen'], [AUGUST, 'open'], [JULY, 'frozen']]);
+  });
+
+  test('a pending item dated in an old month blocks its freeze and is listed under that month', async () => {
+    // An accountant's draft and a branch income approval, both dated in June.
+    await db.query(`insert into finance_transactions (txn_no, txn_type, ledger_head_id, ledger_head_name, description, amount, payment_method, account, business_date, status)
+      values ('TXN-OLD-1', 'expense', $1, 'Rent', 'June rent, never sent', 1200, 'cash', 'cash', $2, 'draft')`, [EXPENSE_HEAD, `${JUNE}-20`]);
+    await db.query(`insert into finance_income_approvals (branch_id, branch_name, business_date, total_amount, company_share_pct, branch_share_pct, status)
+      values (gen_random_uuid(), 'Saddar', $1, 5000, 50, 50, 'pending_verification')`, [`${JUNE}-21`]);
+
+    const refused = await call('fadmin', 'POST', '/freeze', { month: JUNE });
+    assert.equal(refused.status, 409);
+    assert.match(refused.body.error, /2 items in June .* awaiting approval/);
+    assert.equal((await call('auditor', 'GET', `/?month=${JUNE}`)).body.ledger.pendingCount, 2);
+
+    // The same two, and only those, for June's dates.
+    const res = await fetch(`${base}/api/finance/pending-approvals?from=${JUNE}-01&to=${JUNE}-30`, { headers: { Authorization: `Bearer ${TOKENS.auditor}` } });
+    const items = ((await res.json()) as Json).items;
+    assert.deepEqual(items.map((i: Json) => [i.kind, i.date, i.status]).sort(), [
+      ['branch_income', `${JUNE}-21`, 'pending_verification'], ['transaction', `${JUNE}-20`, 'draft'],
+    ]);
+    // Undated (the Daily Ledger / mobile list): no branch_income kind.
+    const all = ((await (await fetch(`${base}/api/finance/pending-approvals`, { headers: { Authorization: `Bearer ${TOKENS.auditor}` } })).json()) as Json).items;
+    assert.ok(all.every((i: Json) => i.kind !== 'branch_income'));
   });
 
   test('roles: Finance IDs view and export; only Admin / Finance Admin change; Branch, Production and Store get nothing', async () => {

@@ -85,9 +85,15 @@ router.get('/dashboard', requireFinance('view'), async (req: AuthRequest, res, n
 });
 
 // The documents behind the dashboard's "pending approval" figure, as rows.
-router.get('/pending-approvals', requireFinance('view'), async (_req: AuthRequest, res, next) => {
+router.get('/pending-approvals', requireFinance('view'), async (req: AuthRequest, res, next) => {
   try {
-    res.json({ items: await listPendingApprovals() });
+    // Optional ?from=&to= (YYYY-MM-DD): only what is waiting on those dates.
+    const date = (k: string) => {
+      const v = typeof req.query[k] === 'string' ? String(req.query[k]) : '';
+      if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw Object.assign(new Error(`${k} must be YYYY-MM-DD`), { status: 400 });
+      return v || undefined;
+    };
+    res.json({ items: await listPendingApprovals({ from: date('from'), to: date('to') }) });
   } catch (err) {
     next(err);
   }

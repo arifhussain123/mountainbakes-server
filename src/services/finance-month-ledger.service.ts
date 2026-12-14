@@ -10,7 +10,7 @@ import {
   type FinanceMonthStatementType,
 } from '../shared';
 import { round2 } from './finance-settings.service';
-import { countPendingBetween } from './finance-ledger.service';
+import { listPendingApprovals } from './finance-ledger.service';
 import { genericExcelMultiSheet, type ExcelSheet } from './production-export.service';
 
 const db = dbFor('finance-month-ledger');
@@ -113,7 +113,7 @@ export async function getMonthLedger(month: string): Promise<FinanceMonthLedger>
     readRecord(previousMonth(month)),
     liveTotals(month),
     // Only an open month can be waiting on approvals that would change it.
-    first <= today ? countPendingBetween(first, last < today ? last : today) : Promise.resolve(0),
+    first <= today ? listPendingApprovals({ from: first, to: last }).then((l) => l.length) : Promise.resolve(0),
   ]);
 
   const frozen = record?.status === 'frozen';
@@ -308,12 +308,12 @@ export function approveMonthOpening(month: string, actor: MonthActor): Promise<F
 
 export async function freezeMonth(month: string, actor: MonthActor): Promise<FinanceMonthRecord> {
   const { first, last } = monthBounds(month);
-  const pending = await countPendingBetween(first, last);
+  const pending = (await listPendingApprovals({ from: first, to: last })).length;
   if (pending > 0) {
     throw Object.assign(
       new Error(
         `${pending} item${pending === 1 ? '' : 's'} in ${financeMonthLabel(month)} ${pending === 1 ? 'is' : 'are'} ` +
-          'still awaiting approval. Approve or reject them before freezing the month.',
+          'still awaiting approval (see Pending Approvals for that month). Approve or reject them before freezing it.',
       ),
       { status: 409 },
     );

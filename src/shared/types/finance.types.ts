@@ -2275,13 +2275,19 @@ export interface FinanceDashboardRecordsPage {
 // ---------------------------------------------------------------------------
 
 /** Which approval queue a pending document sits in — and so which screen decides it. */
-export type FinancePendingApprovalKind = 'transaction' | 'partner_expense' | 'salary' | 'advance';
+/**
+ * `branch_income` (a branch's income approval still being verified) is only
+ * returned for a DATE-RANGED request — the Monthly Ledger and Pending Approvals
+ * by date — so clients that read the undated list keep the four kinds they know.
+ */
+export type FinancePendingApprovalKind = 'transaction' | 'partner_expense' | 'salary' | 'advance' | 'branch_income';
 
 export const FINANCE_PENDING_APPROVAL_LABELS: Record<FinancePendingApprovalKind, string> = {
   transaction: 'Income / Expense',
   partner_expense: 'Partner Expense',
   salary: 'Salary',
   advance: 'Employee Advance',
+  branch_income: 'Branch Income Approval',
 };
 
 /**

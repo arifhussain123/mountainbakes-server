@@ -766,15 +766,28 @@ export interface FinanceDashboardQuery {
  * date on purpose: a document nobody approved in August is still waiting in
  * October, and a date filter is exactly how it gets lost.
  */
-export async function listPendingApprovals(): Promise<FinancePendingApproval[]> {
+export async function listPendingApprovals(range: { from?: string; to?: string } = {}): Promise<FinancePendingApproval[]> {
   const pending = ['draft', 'pending_approval'];
-  const [txns, partners, salaries, advances] = await Promise.all([
-    withoutDeleted(db.from('finance_transactions').select('id, txn_no, txn_type, ledger_head_name, description, amount, business_date, status, created_by_name').in('status', pending)),
-    withoutDeleted(db.from('partner_expenses').select('id, expense_no, partner_name, description, amount, business_date, status, requested_by_name').in('status', pending)),
-    withoutDeleted(db.from('salary_payments').select('id, salary_no, employee_name, salary_month, net_salary, payment_date, status, created_by_name').in('status', pending)),
-    withoutDeleted(db.from('employee_advances').select('id, advance_no, employee_name, total_amount, business_date, status, created_by_name').in('status', pending)),
+  // Each document by its OWN business date (a salary by its payment date) —
+  // the date its voucher will carry once approved. Undated: everything waiting.
+  const dated = <Q extends { gte: (c: string, v: unknown) => Q; lte: (c: string, v: unknown) => Q }>(q: Q, column: string): Q => {
+    let out = q;
+    if (range.from) out = out.gte(column, range.from);
+    if (range.to) out = out.lte(column, range.to);
+    return out;
+  };
+  const ranged = Boolean(range.from || range.to);
+  const [txns, partners, salaries, advances, incomes] = await Promise.all([
+    withoutDeleted(dated(db.from('finance_transactions').select('id, txn_no, txn_type, ledger_head_name, description, amount, business_date, status, created_by_name').in('status', pending), 'business_date')),
+    withoutDeleted(dated(db.from('partner_expenses').select('id, expense_no, partner_name, description, amount, business_date, status, requested_by_name').in('status', pending), 'business_date')),
+    withoutDeleted(dated(db.from('salary_payments').select('id, salary_no, employee_name, salary_month, net_salary, payment_date, status, created_by_name').in('status', pending), 'payment_date')),
+    withoutDeleted(dated(db.from('employee_advances').select('id, advance_no, employee_name, total_amount, business_date, status, created_by_name').in('status', pending), 'business_date')),
+    // Branch income approvals: only for a dated request (see FinancePendingApprovalKind).
+    ranged
+      ? withoutDeleted(dated(db.from('finance_income_approvals').select('id, reference_no, branch_name, total_amount, business_date, status').in('status', ['pending_verification', 'pending_approval']), 'business_date'))
+      : Promise.resolve({ data: [], error: null }),
   ]);
-  for (const r of [txns, partners, salaries, advances]) {
+  for (const r of [txns, partners, salaries, advances, incomes]) {
     if (r.error) throw r.error;
   }
 
@@ -823,6 +836,16 @@ export async function listPendingApprovals(): Promise<FinancePendingApproval[]> 
       amount: round2(num(r['total_amount'])),
       status: text(r['status']) as FinancePendingApproval['status'],
       raisedBy: text(r['created_by_name']) || null,
+    })),
+    ...rows<Row>(incomes).map((r) => ({
+      kind: 'branch_income' as const,
+      id: text(r['id']),
+      refNo: text(r['reference_no']),
+      date: day(r['business_date']),
+      description: text(r['branch_name']),
+      amount: round2(num(r['total_amount'])),
+      status: text(r['status']) as FinancePendingApproval['status'],
+      raisedBy: null,
     })),
   ];
   return items.sort((a, b) => a.date.localeCompare(b.date) || a.refNo.localeCompare(b.refNo));
