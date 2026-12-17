@@ -67,6 +67,7 @@ const SOURCE_ATTACHMENT_ENTITY: Partial<Record<LedgerSourceType, AttachmentEntit
   // Migration 118: the photo of the handover is on the cash_transfers row the
   // voucher's sourceId names — the Daily Ledger shows the branch's own picture.
   cash_transfer: 'cash_transfer',
+  loan_payment: 'finance_loan_entry',
 };
 
 /**
@@ -761,7 +762,7 @@ export interface FinanceDashboardQuery {
 /**
  * Every document waiting for approval, oldest first.
  *
- * The same four queues the dashboard's "pending approval" figure counts, as
+ * The same queues the dashboard's "pending approval" figure counts, as
  * rows — so the number can be followed to what it is counting. Not filtered by
  * date on purpose: a document nobody approved in August is still waiting in
  * October, and a date filter is exactly how it gets lost.
@@ -777,17 +778,19 @@ export async function listPendingApprovals(range: { from?: string; to?: string }
     return out;
   };
   const ranged = Boolean(range.from || range.to);
-  const [txns, partners, salaries, advances, incomes] = await Promise.all([
+  const [txns, partners, salaries, advances, loanPayments, incomes] = await Promise.all([
     withoutDeleted(dated(db.from('finance_transactions').select('id, txn_no, txn_type, ledger_head_name, description, amount, business_date, status, created_by_name').in('status', pending), 'business_date')),
     withoutDeleted(dated(db.from('partner_expenses').select('id, expense_no, partner_name, description, amount, business_date, status, requested_by_name').in('status', pending), 'business_date')),
     withoutDeleted(dated(db.from('salary_payments').select('id, salary_no, employee_name, salary_month, net_salary, payment_date, status, created_by_name').in('status', pending), 'payment_date')),
     withoutDeleted(dated(db.from('employee_advances').select('id, advance_no, employee_name, total_amount, business_date, status, created_by_name').in('status', pending), 'business_date')),
+    // A rejected or cancelled payment has its own status; the register has no deleted_at.
+    dated(db.from('finance_loan_entries').select('id, voucher_no, description, amount, business_date, status, created_by_name, client:finance_loan_clients(client_name)').eq('status', 'pending_approval'), 'business_date'),
     // Branch income approvals: only for a dated request (see FinancePendingApprovalKind).
     ranged
       ? withoutDeleted(dated(db.from('finance_income_approvals').select('id, reference_no, branch_name, total_amount, business_date, status').in('status', ['pending_verification', 'pending_approval']), 'business_date'))
       : Promise.resolve({ data: [], error: null }),
   ]);
-  for (const r of [txns, partners, salaries, advances, incomes]) {
+  for (const r of [txns, partners, salaries, advances, loanPayments, incomes]) {
     if (r.error) throw r.error;
   }
 
@@ -834,6 +837,16 @@ export async function listPendingApprovals(range: { from?: string; to?: string }
       date: day(r['business_date']),
       description: text(r['employee_name']),
       amount: round2(num(r['total_amount'])),
+      status: text(r['status']) as FinancePendingApproval['status'],
+      raisedBy: text(r['created_by_name']) || null,
+    })),
+    ...rows<Row & { client: { client_name: string } | null }>(loanPayments).map((r) => ({
+      kind: 'loan_payment' as const,
+      id: text(r['id']),
+      refNo: text(r['voucher_no']),
+      date: day(r['business_date']),
+      description: [text(r.client?.client_name), text(r['description'])].filter(Boolean).join(' — '),
+      amount: round2(num(r['amount'])),
       status: text(r['status']) as FinancePendingApproval['status'],
       raisedBy: text(r['created_by_name']) || null,
     })),
@@ -915,6 +928,9 @@ export async function getFinanceDashboard(query: FinanceDashboardQuery = {}): Pr
   let pendingTxnsQ = db.from('finance_transactions').select('amount').in('status', ['draft', 'pending_approval']);
   if (branchId) pendingTxnsQ = pendingTxnsQ.eq('branch_id', branchId);
 
+  let pendingLoansQ = db.from('finance_loan_entries').select('amount').eq('status', 'pending_approval');
+  if (branchId) pendingLoansQ = pendingLoansQ.eq('branch_id', branchId);
+
   let recentQ = db.from('ledger_entries').select('*').lte('entry_date', to).order('seq', { ascending: false }).limit(10);
   if (branchId) recentQ = recentQ.eq('branch_id', branchId);
 
@@ -930,6 +946,7 @@ export async function getFinanceDashboard(query: FinanceDashboardQuery = {}): Pr
     pendingPartners,
     pendingSalaries,
     pendingAdvances,
+    pendingLoans,
     recent,
     trendRows,
   ] = await Promise.all([
@@ -944,11 +961,12 @@ export async function getFinanceDashboard(query: FinanceDashboardQuery = {}): Pr
     withoutDeleted(db.from('partner_expenses').select('amount').in('status', ['draft', 'pending_approval'])),
     withoutDeleted(db.from('salary_payments').select('net_salary').in('status', ['draft', 'pending_approval'])),
     withoutDeleted(db.from('employee_advances').select('total_amount').in('status', ['draft', 'pending_approval'])),
+    pendingLoansQ,
     withoutDeleted(recentQ),
     withoutDeleted(trendQ),
   ]);
 
-  for (const r of [pendingIncome, pendingTxns, pendingPartners, pendingSalaries, pendingAdvances, recent, trendRows]) {
+  for (const r of [pendingIncome, pendingTxns, pendingPartners, pendingSalaries, pendingAdvances, pendingLoans, recent, trendRows]) {
     if (r.error) throw r.error;
   }
   if (rangeTotals.error) throw rangeTotals.error;
@@ -967,9 +985,11 @@ export async function getFinanceDashboard(query: FinanceDashboardQuery = {}): Pr
   // the "All Branches" total below is unchanged from before this took a branch.
   const pendingExpenseCount =
     (pendingTxns.data?.length ?? 0) +
+    (pendingLoans.data?.length ?? 0) +
     (branchId ? 0 : (pendingPartners.data?.length ?? 0) + (pendingSalaries.data?.length ?? 0) + (pendingAdvances.data?.length ?? 0));
   const pendingExpenseAmount =
     sum(pendingTxns.data, 'amount') +
+    sum(pendingLoans.data, 'amount') +
     (branchId
       ? 0
       : sum(pendingPartners.data, 'amount') + sum(pendingSalaries.data, 'net_salary') + sum(pendingAdvances.data, 'total_amount'));

@@ -20,6 +20,10 @@ import { signAccessToken } from '../auth/tokens';
  * exports — the loan ledger's own PDF/Excel and the Daily Ledger's accounting
  * workbook, whose Balance Sheet carries the loans as a memorandum.
  *
+ * Payments wait for approval and post a PV-/RV- when approved (migration
+ * 20261217000003); the last sections cover that and the payments that were in
+ * the register before it.
+ *
  * The client is the loan spec's §18 scenario: loans 100 000 + 50 000 +
  * 25 000, payments 30 000 + 20 000 → debit 175 000, credit 50 000,
  * balance 125 000.
@@ -30,6 +34,11 @@ import { signAccessToken } from '../auth/tokens';
 const PRISMA = join(__dirname, '../../../prisma/migrations');
 const BASELINE = readFileSync(join(PRISMA, '0_baseline/migration.sql'), 'utf8');
 const MIGRATION = readFileSync(join(PRISMA, '20261031000001_finance_loans/migration.sql'), 'utf8');
+// Payments get their PV-/RV-: the enum value, then the Help Desk functions it re-creates on top of.
+const HELP_DESK = readFileSync(join(PRISMA, '20261217000001_help_desk_loan_entries/migration.sql'), 'utf8');
+const SOURCE = readFileSync(join(PRISMA, '20261217000002_loan_payment_ledger_source/migration.sql'), 'utf8');
+const VOUCHERS = readFileSync(join(PRISMA, '20261217000003_loan_payment_vouchers/migration.sql'), 'utf8');
+const CLOSED_DAY = readFileSync(join(PRISMA, '20261106000002_closed_day_delete_reverses/migration.sql'), 'utf8');
 const AUTH = readFileSync(join(__dirname, '../../../db/history/migrations/20261009000149_custom_auth.sql'), 'utf8');
 
 function lift(head: string, tail: string): string {
@@ -57,6 +66,13 @@ const STUBS = `
     id uuid primary key default gen_random_uuid(),
     cash_amount numeric not null default 0, easypaisa_amount numeric not null default 0,
     bank_amount numeric not null default 0, deleted_at timestamptz);
+  create table finance_tickets (id uuid primary key default gen_random_uuid(), reference_type text
+    constraint finance_tickets_reference_type_check check (reference_type <> ''));
+  -- The other Pending Approvals queues, empty.
+  create table finance_transactions (id uuid, txn_no text, txn_type text, ledger_head_name text, description text, amount numeric, business_date date, status text, created_by_name text, deleted_at timestamptz);
+  create table partner_expenses (id uuid, expense_no text, partner_name text, description text, amount numeric, business_date date, status text, requested_by_name text, deleted_at timestamptz);
+  create table salary_payments (id uuid, salary_no text, employee_name text, salary_month text, net_salary numeric, payment_date date, status text, created_by_name text, deleted_at timestamptz);
+  create table employee_advances (id uuid, advance_no text, employee_name text, total_amount numeric, business_date date, status text, created_by_name text, deleted_at timestamptz);
   create type user_role as enum ('super_admin', 'branch_manager', 'production_user', 'finance_admin', 'finance_manager', 'accountant', 'finance_auditor');
   create type user_status as enum ('active', 'inactive', 'suspended');
   create table users (
@@ -115,6 +131,17 @@ function findRow(sheet: ExcelJS.Worksheet, col: number, pred: (v: string) => boo
 const resultOf = (v: ExcelJS.CellValue) => (v && typeof v === 'object' && 'result' in v ? v.result : v);
 const ledgerCount = async () => Number((await db.query<{ n: string }>(`select count(*) n from ledger_entries`)).rows[0]!.n);
 
+const voucher = async (no: string) =>
+  (await db.query(
+    `select entry_date::text, debit::float8, credit::float8, account::text, source_type::text, source_id, ledger_head_name, description,
+            deleted_at is not null as removed
+       from ledger_entries where voucher_no = $1`, [no])).rows[0];
+/** The loan payments listPendingApprovals returns; the other queues are empty tables here. */
+async function pendingLoans(): Promise<Json[]> {
+  const { listPendingApprovals } = await import('../finance-ledger.service');
+  return (await listPendingApprovals()).filter((i) => i.kind === 'loan_payment');
+}
+
 let ali = '';
 let aliTwin = '';
 const entry = (input: Record<string, unknown>) => ({ requestId: randomUUID(), clientId: ali, ...input });
@@ -145,6 +172,15 @@ before(async () => {
   `);
   await db.exec(fn('public.post_finance_ledger_entry'));
   await db.exec(fn('public.finance_day_summary'));
+  await db.exec(fn('public.recompute_finance_ledger_balances'));
+  await db.exec(fn('app.edit_ledger_entry'));
+  await db.exec(fn('app.amend_document_ledger'));
+  // The delete rule's two helpers only; the rest of that migration is other documents'.
+  for (const head of ['create function app.ledger_date_is_signed_off(', 'create function app.remove_or_reverse_ledger_entry(', 'create or replace function public.reverse_finance_ledger_entry(']) {
+    const start = CLOSED_DAY.indexOf(head);
+    assert.ok(start >= 0, head);
+    await db.exec(CLOSED_DAY.slice(start, CLOSED_DAY.indexOf('$$;', start) + 3));
+  }
   await db.exec(`begin;${AUTH}commit;`);
 
   await db.exec(`
@@ -174,6 +210,21 @@ before(async () => {
 
   // The migration under test, in one transaction, as `prisma migrate deploy` runs it.
   await db.exec(`begin;${MIGRATION}commit;`);
+
+  // A loan and its payment from before payments had vouchers: money in, recorded
+  // under an expense head. They net to 0, so no later balance carries them.
+  await db.exec(`
+    with c as (insert into finance_loan_clients (client_code, client_name) values ('LC-OLD', 'Old Client') returning id)
+    insert into finance_loan_entries (voucher_no, client_id, entry_type, ledger_head_id, ledger_head_name, business_date, amount, debit, credit, payment_method, description, request_id)
+    select v.no, c.id, v.t, v.h::uuid, v.hn, v.d::date, 9000, v.dr, v.cr, v.m, v.no, gen_random_uuid()
+      from c, (values
+        ('LN-OLD-1', 'receivable_loan', '${HEAD['INC-LOAN']}', 'Loan Receivable', '2026-09-01', 9000, 0, null),
+        ('LN-OLD-2', 'paid_payment', '${HEAD['EXP-LOAN']}', 'Loan Refundable', '2026-09-02', 0, 9000, 'bank_transfer')
+      ) as v(no, t, h, hn, d, dr, cr, m);
+  `);
+  await db.exec(`begin;${HELP_DESK}commit;`);
+  await db.exec(`begin;${SOURCE}commit;`);
+  await db.exec(`begin;${VOUCHERS}commit;`);
 
   await usePglite(db);
   const prisma = new PrismaClient({ adapter: new PrismaPGlite(db) });
@@ -252,7 +303,7 @@ describe('Detail of Clients', () => {
   test('more clients than one read returns are all listed', async () => {
     for (const name of ['Bilal Foods', 'Chaudhry Mills']) ok(await call('accountant', 'POST', `${LOANS}/clients`, { clientName: name }), 201);
     const { clients } = ok(await call('auditor', 'GET', `${LOANS}/clients`));
-    assert.equal(clients.length, 4, 'DB_MAX_ROWS is 3: the list must page');
+    assert.equal(clients.length, 5, 'DB_MAX_ROWS is 3: the list must page');
   });
 
   test('editing keeps the id (history stays attached); only adjust may deactivate', async () => {
@@ -265,14 +316,15 @@ describe('Detail of Clients', () => {
 
 describe('posting — the §18 client', () => {
   let glBefore = 0;
+  let payments: Json[] = [];
 
-  test('three entry types post at once with LN- vouchers, sides fixed by the type', async () => {
+  test('loans post at once, payments wait for approval; LN- vouchers, sides fixed by the type', async () => {
     glBefore = await ledgerCount();
     const posts = [
       entry({ entryType: 'refundable_loan', ledgerHeadId: HEAD['EXP-LOAN'], businessDate: '2026-10-01', amount: 100000, description: 'Loan given' }),
       entry({ entryType: 'receivable_loan', ledgerHeadId: HEAD['INC-LOAN'], businessDate: '2026-10-02', amount: 50000, description: 'Receivable', branchId: GULBERG }),
-      entry({ entryType: 'paid_payment', ledgerHeadId: HEAD['EXP-LOAN'], businessDate: '2026-10-03', amount: 30000, paymentMethod: 'cash', description: 'Paid back' }),
-      entry({ entryType: 'paid_payment', ledgerHeadId: HEAD['EXP-LOAN'], businessDate: '2026-10-04', amount: 20000, paymentMethod: 'bank_transfer', description: 'Paid back 2' }),
+      entry({ entryType: 'paid_payment', ledgerHeadId: HEAD['EXP-LOAN'], businessDate: '2026-10-03', amount: 30000, paymentMethod: 'cash', settles: 'refundable_loan', description: 'Paid back' }),
+      entry({ entryType: 'paid_payment', ledgerHeadId: HEAD['INC-LOAN'], businessDate: '2026-10-04', amount: 20000, paymentMethod: 'bank_transfer', settles: 'receivable_loan', description: 'Paid back 2' }),
       entry({ entryType: 'refundable_loan', ledgerHeadId: HEAD['EXP-LOAN'], businessDate: '2026-10-05', amount: 25000, description: 'Second loan' }),
     ];
     const out: Json[] = [];
@@ -282,6 +334,46 @@ describe('posting — the §18 client', () => {
     assert.equal(out[1].branchName, 'Gulberg');
     assert.equal(out[0].branchName, null, 'a branch is only kept on a Receivable Loan');
     assert.equal(out[2].paymentMethod, 'cash');
+    assert.deepEqual(out.map((e) => e.status), ['posted', 'posted', 'pending_approval', 'pending_approval', 'posted']);
+    assert.equal(await ledgerCount(), glBefore, 'nothing is in the ledger before approval');
+    payments = [out[2], out[3]];
+  });
+
+  test('a pending payment is in no balance, and is listed under Pending Approvals', async () => {
+    const page = ok(await call('auditor', 'GET', `${LOANS}/ledger?from=2026-10-01&to=2026-10-31&clientId=${ali}`));
+    assert.deepEqual([page.totalCredit, page.closingBalance, page.pendingCount, page.pendingAmount], [0, 175000, 2, 50000]);
+    assert.deepEqual((await pendingLoans()).map((i) => [i.refNo, i.amount, i.description, i.status]), [
+      ['LN-000003', 30000, 'Ali Traders — Paid back', 'pending_approval'],
+      ['LN-000004', 20000, 'Ali Traders — Paid back 2', 'pending_approval'],
+    ]);
+  });
+
+  test('approving posts a PV for a refundable loan and an RV for a receivable one', async () => {
+    const [pv, rv] = payments;
+    assert.equal((await call('accountant', 'POST', `${LOANS}/entries/${pv.id}/approve`)).status, 403, 'the accountant records, an approver approves');
+    const a = ok(await call('admin', 'POST', `${LOANS}/entries/${pv.id}/approve`)).entry;
+    const b = ok(await call('admin', 'POST', `${LOANS}/entries/${rv.id}/approve`)).entry;
+    assert.deepEqual([a.status, b.status, a.approvedByName], ['posted', 'posted', 'fadmin@mb.test']);
+    assert.match(a.ledgerVoucherNo, /^PV-/);
+    assert.match(b.ledgerVoucherNo, /^RV-/);
+    assert.deepEqual(await voucher(a.ledgerVoucherNo), {
+      entry_date: '2026-10-03', debit: 0, credit: 30000, account: 'cash', source_type: 'loan_payment', source_id: pv.id,
+      ledger_head_name: 'Loan Refundable', description: 'Loan paid to Ali Traders — Paid back (LN-000003)', removed: false,
+    });
+    assert.deepEqual(await voucher(b.ledgerVoucherNo), {
+      entry_date: '2026-10-04', debit: 20000, credit: 0, account: 'bank', source_type: 'loan_payment', source_id: rv.id,
+      ledger_head_name: 'Loan Receivable', description: 'Loan received from Ali Traders — Paid back 2 (LN-000004)', removed: false,
+    });
+    const again = await call('admin', 'POST', `${LOANS}/entries/${pv.id}/approve`);
+    assert.equal(again.status, 409);
+    assert.match(again.body.error, /LN-000003 is already approved/);
+    assert.equal(await ledgerCount(), glBefore + 2, 'one voucher per payment');
+    assert.deepEqual(await pendingLoans(), []);
+    // A loan is never approved.
+    const loan = ok(await call('auditor', 'GET', `${LOANS}/ledger?from=2026-10-01&to=2026-10-01`)).entries[0];
+    assert.equal((await call('admin', 'POST', `${LOANS}/entries/${loan.id}/approve`)).status, 409);
+    const byVoucher = ok(await call('auditor', 'GET', `${LOANS}/ledger?from=2026-10-01&to=2026-10-31&search=${b.ledgerVoucherNo}`));
+    assert.deepEqual(byVoucher.entries.map((e: Json) => e.voucherNo), ['LN-000004']);
   });
 
   test('the ledger: debit 175 000, credit 50 000, balance 125 000, running down the page', async () => {
@@ -363,17 +455,130 @@ describe('posting — the §18 client', () => {
     assert.equal(page.entries.at(-1).balance, 125000, 'it carries the balance before it');
   });
 
-  test('client balances; the General Ledger is untouched', async () => {
+  test('client balances; only the two approved payments reached the General Ledger', async () => {
     const { clients } = ok(await call('auditor', 'GET', `${LOANS}/clients`));
     const a = clients.find((c: Json) => c.id === ali);
     assert.deepEqual([a.totalRefundable, a.totalReceivable, a.totalDebit, a.totalCredit, a.balance], [125000, 50000, 175000, 50000, 125000]);
     assert.equal(clients.find((c: Json) => c.id === aliTwin).balance, 0);
     const detail = ok(await call('auditor', 'GET', `${LOANS}/clients/${ali}`));
     assert.equal(detail.balance.balance, 125000);
-    assert.equal(await ledgerCount(), glBefore, 'no loan entry reached ledger_entries');
+    assert.equal(await ledgerCount(), glBefore + 2);
     const audit = (await db.query<{ entity: string; n: string }>(
       `select entity, count(*) n from finance_audit_logs group by entity order by entity`)).rows;
     assert.deepEqual(audit.map((r) => r.entity), ['loan_client', 'loan_entry']);
+  });
+});
+
+describe('a payment and its voucher', () => {
+  const LEDGER = `${LOANS}/ledger?from=2026-11-01&to=2026-11-30`;
+  let client = '';
+  let loanHead = '';
+  const pay = (o: Record<string, unknown> = {}) => call('accountant', 'POST', `${LOANS}/entries`, {
+    requestId: randomUUID(), clientId: client, entryType: 'paid_payment', ledgerHeadId: loanHead,
+    businessDate: '2026-11-05', amount: 400, paymentMethod: 'cash', description: 'Part paid', ...o,
+  });
+  const approved = async (o?: Record<string, unknown>): Promise<Json> => {
+    const { entry: e } = ok(await pay(o), 201);
+    return ok(await call('admin', 'POST', `${LOANS}/entries/${e.id}/approve`)).entry;
+  };
+  const read = async (id: string): Promise<Json> => ok(await call('auditor', 'GET', `${LOANS}/entries/${id}`)).entry;
+
+  before(async () => {
+    loanHead = HEAD['EXP-LOAN']!;
+    client = ok(await call('accountant', 'POST', `${LOANS}/clients`, { clientName: 'Hamid Flour' }), 201).client.id;
+  });
+
+  test('PV or RV comes from the client’s loans; with none it must be chosen, and it cannot contradict them', async () => {
+    const unknown = await pay();
+    assert.equal(unknown.status, 409);
+    assert.match(unknown.body.error, /Choose whether this payment is for a Refundable Loan/);
+
+    ok(await call('accountant', 'POST', `${LOANS}/entries`, {
+      requestId: randomUUID(), clientId: client, entryType: 'refundable_loan', ledgerHeadId: loanHead,
+      businessDate: '2026-11-01', amount: 5000, description: 'Borrowed',
+    }), 201);
+    const { entry: e } = ok(await pay(), 201);
+    assert.equal(e.settles, 'refundable_loan');
+    const wrong = await pay({ settles: 'receivable_loan', ledgerHeadId: HEAD['INC-LOAN'] });
+    assert.match(wrong.body.error, /Hamid Flour has only a Refundable Loan\. Record this payment as PV/);
+    assert.match((await pay({ ledgerHeadId: HEAD['INC-LOAN'] })).body.error, /expense ledger head/);
+
+    // Rejecting: an approver, with a reason; final, and no voucher.
+    assert.equal((await call('accountant', 'POST', `${LOANS}/entries/${e.id}/reject`, { reason: 'wrong amount' })).status, 403);
+    assert.equal((await call('admin', 'POST', `${LOANS}/entries/${e.id}/reject`, { reason: '' })).status, 400);
+    const rejected = ok(await call('admin', 'POST', `${LOANS}/entries/${e.id}/reject`, { reason: 'wrong amount' })).entry;
+    assert.deepEqual([rejected.status, rejected.cancelReason, rejected.ledgerVoucherNo], ['rejected', 'wrong amount', null]);
+    for (const action of ['approve', 'cancel']) {
+      assert.equal((await call('admin', 'POST', `${LOANS}/entries/${e.id}/${action}`, { reason: 'too late' })).status, 409, action);
+    }
+    assert.equal(ok(await call('auditor', 'GET', LEDGER)).totalCredit, 0);
+  });
+
+  test('cancelling the payment removes its voucher and restores the balance', async () => {
+    const e = await approved();
+    assert.equal(ok(await call('auditor', 'GET', LEDGER)).totalCredit, 400);
+    ok(await call('admin', 'POST', `${LOANS}/entries/${e.id}/cancel`, { reason: 'entered twice' }));
+    assert.equal(((await voucher(e.ledgerVoucherNo)) as Json).removed, true);
+    assert.equal(ok(await call('auditor', 'GET', LEDGER)).totalCredit, 0);
+    const row = await read(e.id);
+    assert.deepEqual([row.status, row.cancelReason], ['cancelled', 'entered twice']);
+  });
+
+  test('editing the voucher in the Daily Ledger restates the payment; deleting it cancels the payment', async () => {
+    const e = await approved();
+    const change = (amount: number | null) => db.query(
+      `select reverse_finance_ledger_entry($1::uuid, '2026-11-20', 'keyed wrong', null, 'boss', $2::numeric, null)`, [e.ledgerEntryId, amount]);
+    await change(650);
+    const edited = await read(e.id);
+    assert.deepEqual([edited.amount, edited.credit, edited.status], [650, 650, 'posted']);
+    await change(null);
+    const gone = await read(e.id);
+    assert.equal(gone.status, 'cancelled');
+    assert.match(gone.cancelReason, new RegExp(`^Voucher ${e.ledgerVoucherNo} was deleted: keyed wrong`));
+  });
+
+  test('the Help Desk moves both: an amended amount and a delete reach the voucher', async () => {
+    const e = await approved();
+    await db.query(`select amend_finance_record('loan_entry', $1::uuid, 'amount', '410', 'keyed wrong', null, 'boss')`, [e.id]);
+    assert.equal(((await voucher(e.ledgerVoucherNo)) as Json).credit, 410);
+    const del = (await db.query<{ r: Json }>(
+      `select soft_delete_finance_record('loan_entry', $1::uuid, 'duplicate', null, 'boss', null, 'Q-9') as r`, [e.id])).rows[0]!.r;
+    assert.equal(del.ledgerRemoved, e.ledgerVoucherNo);
+    assert.equal(((await voucher(e.ledgerVoucherNo)) as Json).removed, true);
+    assert.equal((await read(e.id)).cancelReason, 'duplicate (query Q-9)');
+  });
+
+  test('a closed day: approval is refused and stays pending; cancelling an approved payment reverses its voucher', async () => {
+    const done = await approved({ businessDate: '2026-11-06' });
+    const { entry: waiting } = ok(await pay({ businessDate: '2026-11-06' }), 201);
+    await db.query(
+      `insert into finance_day_closings (business_date, opening_balance, opening_cash, opening_bank, total_income, total_expenses, net_balance, cash_in_hand, bank_balance, closing_balance, entry_count, closed_by_name)
+       values ('2026-11-06', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 'Test')`);
+    const count = await ledgerCount();
+    const refused = await call('admin', 'POST', `${LOANS}/entries/${waiting.id}/approve`);
+    assert.equal(refused.status, 409);
+    assert.match(refused.body.error, /finance day 06-Nov-2026 is closed/);
+    assert.equal((await read(waiting.id)).status, 'pending_approval');
+    assert.equal(await ledgerCount(), count);
+
+    ok(await call('admin', 'POST', `${LOANS}/entries/${done.id}/cancel`, { reason: 'not paid' }));
+    assert.equal(await ledgerCount(), count + 1, 'one reversing entry');
+    assert.equal((await db.query<{ s: string }>(`select status::text s from ledger_entries where voucher_no = $1`, [done.ledgerVoucherNo])).rows[0]!.s, 'reversed');
+    // Withdrawn before approval: nothing to undo in the book.
+    ok(await call('admin', 'POST', `${LOANS}/entries/${waiting.id}/cancel`, { reason: 'withdrawn' }));
+    assert.equal(await ledgerCount(), count + 1);
+    await db.query(`delete from finance_day_closings`);
+  });
+
+  test('a payment recorded before vouchers existed was added to the ledger on its own date', async () => {
+    const old = ok(await call('auditor', 'GET', `${LOANS}/ledger?from=2026-09-01&to=2026-09-30`)).entries;
+    assert.deepEqual(old.map((e: Json) => [e.voucherNo, e.settles, e.ledgerHeadName]), [
+      ['LN-OLD-1', null, 'Loan Receivable'],
+      ['LN-OLD-2', 'receivable_loan', 'Loan Receivable'],
+    ]);
+    const rv = (await voucher(old[1].ledgerVoucherNo)) as Json;
+    assert.match(old[1].ledgerVoucherNo, /^RV-/);
+    assert.deepEqual([rv.entry_date, rv.debit, rv.credit, rv.account], ['2026-09-02', 9000, 0, 'bank']);
   });
 });
 
@@ -433,7 +638,7 @@ describe('query-layer catalog', () => {
     for (const t of ['finance_loan_clients', 'finance_loan_entries']) {
       assert.deepEqual(committed.tables[t], live.tables[t], `table ${t}`);
     }
-    for (const f of ['post_finance_loan_entry', 'cancel_finance_loan_entry', 'finance_loan_ledger', 'finance_loan_client_balances']) {
+    for (const f of ['post_finance_loan_entry', 'cancel_finance_loan_entry', 'approve_finance_loan_payment', 'reject_finance_loan_payment', 'finance_loan_ledger', 'finance_loan_client_balances']) {
       assert.deepEqual(committed.functions[f], live.functions[f], `function ${f}`);
     }
   });

@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs';
-import { LOAN_ENTRY_TYPE_LABELS, type FinanceReport } from '../shared';
+import { LOAN_ENTRY_STATUS_LABELS, LOAN_ENTRY_TYPE_LABELS, type FinanceReport } from '../shared';
 import { addFinanceReportSheet } from './finance-export.service';
 import {
   paisa,
@@ -17,7 +17,7 @@ import {
  * Daily Cash Book, written by the same addFinanceReportSheet as every finance
  * report — and then the accounting sheets, in this order: General Entries,
  * Ledger, Trial Balance, Income Statement, Balance Sheet, and the Loan Ledger
- * (the Refundable & Receivable Loans register, which is not in the books).
+ * (the Refundable & Receivable Loans register; only its approved payments are in the books).
  *
  * Every accounting figure comes from `buildAccountingBooks`, which has already
  * checked them; this module only lays them out. Column totals are written as
@@ -595,18 +595,18 @@ function balanceSheet(wb: ExcelJS.Workbook, books: AccountingBooks, ctx: Ctx) {
 /**
  * Every loan register entry in the period, in posting order with its running
  * balance, then the balance per client. The client total is the figure the
- * Balance Sheet shows as a memorandum under Liabilities. None of it is in the
- * other sheets: the register is never posted to the finance ledger.
+ * Balance Sheet shows as a memorandum under Liabilities. The loans are in no
+ * other sheet; an approved payment is, as the PV / RV named in the last column.
  */
 function loanLedger(wb: ExcelJS.Workbook, books: AccountingBooks, ctx: Ctx) {
   const HEAD = 6;
   const sheet = newSheet(wb, 'Loan Ledger', ctx.companyName, HEAD);
-  const labels = ['Date', 'Voucher No', 'Client', 'Entry Type', 'Ledger Head', 'Branch', 'Description', 'Debit', 'Credit', 'Balance', 'Status'];
+  const labels = ['Date', 'Voucher No', 'Client', 'Entry Type', 'Ledger Head', 'Branch', 'Description', 'Debit', 'Credit', 'Balance', 'Status', 'PV / RV No'];
   const DR = 8;
-  widths(sheet, [13, 13, 26, 16, 22, 16, 40, 15, 15, 16, 11]);
+  widths(sheet, [13, 13, 26, 16, 22, 16, 40, 15, 15, 16, 16, 13]);
   letterhead(
     sheet, 'Refundable & Receivable Loans Ledger', books, ctx, labels.length,
-    'Separate loan register — never posted to the finance ledger; outstanding balances appear under Balance Sheet → Liabilities as a memorandum.',
+    'Loan register — only approved payments are posted to the finance ledger (PV / RV No); outstanding balances appear under Balance Sheet → Liabilities as a memorandum.',
   );
 
   const loans = books.loans;
@@ -640,13 +640,14 @@ function loanLedger(wb: ExcelJS.Workbook, books: AccountingBooks, ctx: Ctx) {
     r.getCell(4).value = LOAN_ENTRY_TYPE_LABELS[e.entryType];
     r.getCell(5).value = safeText(e.ledgerHeadName);
     r.getCell(6).value = safeText(e.branchName ?? '');
-    r.getCell(7).value = safeText(posted ? e.description : `${e.description} — cancelled: ${e.cancelReason ?? ''}`);
+    r.getCell(7).value = safeText(e.cancelReason ? `${e.description} — ${e.status}: ${e.cancelReason}` : e.description);
     r.getCell(7).alignment = { wrapText: true, vertical: 'top' };
-    // A cancelled entry is listed but carries no amount: it is in no total.
+    // An entry that is not posted is listed but carries no amount: it is in no total.
     setMoney(r.getCell(DR), posted ? paisa(e.debit) : 0, true);
     setMoney(r.getCell(DR + 1), posted ? paisa(e.credit) : 0, true);
     setMoney(r.getCell(DR + 2), paisa(e.balance));
-    r.getCell(11).value = posted ? 'Posted' : 'Cancelled';
+    r.getCell(11).value = LOAN_ENTRY_STATUS_LABELS[e.status];
+    r.getCell(12).value = safeText(e.ledgerVoucherNo ?? '');
     if (!posted) r.getCell(11).font = { color: { argb: RED } };
     if (shaded) band(r, labels.length);
   }

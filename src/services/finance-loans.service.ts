@@ -19,17 +19,19 @@ const db = dbFor('finance-loans');
 /**
  * Refundable & Receivable Loans — the client-wise loan register.
  *
- * ─── Separate from the General Ledger ────────────────────────────────────────
- * Nothing in this module calls post_finance_ledger_entry or touches
- * ledger_entries. A loan is not income, a payment against it is not an expense,
- * and the cash book, profit and every existing finance report stay exactly as
- * they were. The accounting workbook reads the balances from here and shows
- * them as a memorandum under Liabilities (finance-accounting.service.ts).
+ * ─── What reaches the finance ledger ─────────────────────────────────────────
+ * Recording a LOAN posts nothing to ledger_entries. A PAYMENT does, once a
+ * Finance approver approves it: a PV- when it pays a refundable loan (money
+ * out), an RV- when it is against a receivable one (money in). Until then it is
+ * in no balance. The entry and its voucher move together in both directions —
+ * see migration 20261217000003. The accounting workbook also shows the
+ * outstanding balances as a memorandum under Liabilities
+ * (finance-accounting.service.ts).
  *
  * ─── The rules live in Postgres ──────────────────────────────────────────────
- * Migration 20261031000001: post_finance_loan_entry decides the side from the
- * entry type, checks the client and the head, and numbers the voucher (LN-) in
- * one statement; finance_loan_ledger computes opening, totals and the running
+ * post_finance_loan_entry decides the side from the entry type, checks the
+ * client and the head, and numbers the entry (LN-) in one statement;
+ * approve_finance_loan_payment posts the voucher; finance_loan_ledger computes opening, totals and the running
  * balance when read. This module names fields and maps errors.
  */
 
@@ -314,6 +316,11 @@ function toEntry(raw: Record<string, unknown>): LoanEntry {
     description: String(raw['description']),
     note: (raw['note'] as string | null) ?? null,
     status: raw['status'] as LoanEntry['status'],
+    settles: (raw['settles'] as LoanEntry['settles']) ?? null,
+    ledgerEntryId: (raw['ledgerEntryId'] as string | null) ?? null,
+    ledgerVoucherNo: (raw['ledgerVoucherNo'] as string | null) ?? null,
+    approvedByName: (raw['approvedByName'] as string | null) ?? null,
+    approvedAt: (raw['approvedAt'] as string | null) ?? null,
     cancelReason: (raw['cancelReason'] as string | null) ?? null,
     cancelledByName: (raw['cancelledByName'] as string | null) ?? null,
     cancelledAt: (raw['cancelledAt'] as string | null) ?? null,
@@ -382,6 +389,8 @@ export async function getLoanLedger(
     ...split,
     totalCredit: num(out['totalCredit']),
     closingBalance: num(out['closingBalance']),
+    pendingCount: num(out['pendingCount']),
+    pendingAmount: num(out['pendingAmount']),
     total: num(out['count']),
     limit: q.limit,
     offset: q.offset,
@@ -437,6 +446,7 @@ export async function postLoanEntry(input: CreateLoanEntryInput, actor: LoanActo
     p_note: input.note ?? null,
     p_actor_id: actor.uid,
     p_actor_name: actor.name,
+    p_settles: input.entryType === 'paid_payment' ? input.settles ?? null : null,
   });
   if (error) throw asClientError(error);
 
@@ -452,6 +462,34 @@ export async function postLoanEntry(input: CreateLoanEntryInput, actor: LoanActo
   return getLoanEntry(id);
 }
 
+/**
+ * Approve a pending payment: its PV-/RV- and its `posted` status are one
+ * database transaction. A refusal (closed day, frozen month, inactive head)
+ * leaves it pending, with no voucher number spent.
+ */
+export async function approveLoanPayment(id: string, actor: LoanActor): Promise<LoanEntry> {
+  const { error } = await db.rpc('approve_finance_loan_payment', {
+    p_id: id,
+    p_actor_id: actor.uid,
+    p_actor_name: actor.name,
+  });
+  if (error) throw asClientError(error);
+  return getLoanEntry(id);
+}
+
+/** Reject a pending payment. Final: the right one is entered again. */
+export async function rejectLoanPayment(id: string, reason: string, actor: LoanActor): Promise<LoanEntry> {
+  const { error } = await db.rpc('reject_finance_loan_payment', {
+    p_id: id,
+    p_reason: reason,
+    p_actor_id: actor.uid,
+    p_actor_name: actor.name,
+  });
+  if (error) throw asClientError(error);
+  return getLoanEntry(id);
+}
+
+/** Cancel a loan or a payment. An approved payment's voucher leaves the ledger with it. */
 export async function cancelLoanEntry(id: string, reason: string, actor: LoanActor): Promise<LoanEntry> {
   const { error } = await db.rpc('cancel_finance_loan_entry', {
     p_id: id,

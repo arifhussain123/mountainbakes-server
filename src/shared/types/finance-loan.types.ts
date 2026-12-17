@@ -1,10 +1,13 @@
 /**
  * Refundable & Receivable Loans — a client-wise loan register kept beside the
- * finance ledger, never inside it (migration 20261031000001_finance_loans).
+ * finance ledger (migration 20261031000001_finance_loans).
  *
  * Loans (refundable and receivable) DEBIT the register; payments CREDIT it.
  * Balance = debit − credit, run in posting order (business date, then seq).
- * Nothing here is General Ledger income or expense.
+ *
+ * A loan posts no voucher. A PAYMENT waits for approval and then posts one to
+ * the Daily Ledger (migration 20261217000003): a PV- when it pays a Refundable
+ * Loan (money out), an RV- when it is against a Receivable Loan (money in).
  */
 
 import type { Attachment } from './attachment.types';
@@ -18,15 +21,46 @@ export const LOAN_ENTRY_TYPE_LABELS: Record<LoanEntryType, string> = {
   receivable_loan: 'Receivable Loan',
 };
 
-/** Which ledger-head list each entry type classifies under. The side is fixed by the type, not the head. */
-export const LOAN_ENTRY_HEAD_TYPE: Record<LoanEntryType, 'income' | 'expense'> = {
-  paid_payment: 'expense',
-  refundable_loan: 'expense',
-  receivable_loan: 'income',
+/** The kind of loan a Paid Payment is against. It decides PV or RV. */
+export const LOAN_SETTLES = ['refundable_loan', 'receivable_loan'] as const;
+export type LoanSettles = (typeof LOAN_SETTLES)[number];
+
+/** The voucher an approved payment posts. */
+export const LOAN_PAYMENT_VOUCHER: Record<LoanSettles, { prefix: 'PV' | 'RV'; label: string }> = {
+  refundable_loan: { prefix: 'PV', label: 'PV — money paid out' },
+  receivable_loan: { prefix: 'RV', label: 'RV — money received' },
 };
 
-export const LOAN_ENTRY_STATUSES = ['posted', 'cancelled'] as const;
+/**
+ * Which ledger-head list an entry classifies under. A payment follows the loan
+ * it is against: money in needs an income head, money out an expense head. The
+ * side is fixed by the type, not the head.
+ */
+export function loanEntryHeadType(type: LoanEntryType, settles?: LoanSettles | null): 'income' | 'expense' {
+  return type === 'receivable_loan' || (type === 'paid_payment' && settles === 'receivable_loan') ? 'income' : 'expense';
+}
+
+/**
+ * The kind of loan a client has, from its posted totals: what a new payment
+ * defaults to. Null when it has both kinds or none — then it must be chosen.
+ */
+export function loanClientSettles(c: { totalRefundable: number; totalReceivable: number } | null | undefined): LoanSettles | null {
+  if (!c) return null;
+  if (c.totalRefundable > 0 && c.totalReceivable > 0) return null;
+  if (c.totalRefundable > 0) return 'refundable_loan';
+  return c.totalReceivable > 0 ? 'receivable_loan' : null;
+}
+
+/** Only `posted` counts in any balance. `pending_approval` and `rejected` are payments only. */
+export const LOAN_ENTRY_STATUSES = ['pending_approval', 'posted', 'rejected', 'cancelled'] as const;
 export type LoanEntryStatus = (typeof LOAN_ENTRY_STATUSES)[number];
+
+export const LOAN_ENTRY_STATUS_LABELS: Record<LoanEntryStatus, string> = {
+  pending_approval: 'Pending Approval',
+  posted: 'Posted',
+  rejected: 'Rejected',
+  cancelled: 'Cancelled',
+};
 
 export interface LoanClient {
   id: string;
@@ -79,12 +113,20 @@ export interface LoanEntry {
   amount: number;
   debit: number;
   credit: number;
-  /** Running balance after this row. A cancelled row carries the balance before it. */
+  /** Running balance after this row. A row that is not posted carries the balance before it. */
   balance: number;
   paymentMethod: string | null;
   description: string;
   note: string | null;
   status: LoanEntryStatus;
+  /** Paid Payment only: the kind of loan it is against. */
+  settles: LoanSettles | null;
+  /** The PV-/RV- an approved payment posted. Null on a loan and until approval. */
+  ledgerEntryId: string | null;
+  ledgerVoucherNo: string | null;
+  approvedByName: string | null;
+  approvedAt: string | null;
+  /** Why it was cancelled — or, on a rejected payment, why it was rejected (by / at likewise). */
   cancelReason: string | null;
   cancelledByName: string | null;
   cancelledAt: string | null;
@@ -106,6 +148,9 @@ export interface LoanLedgerPage {
   totalCredit: number;
   /** openingBalance + totalDebit − totalCredit — the last row's balance. */
   closingBalance: number;
+  /** Payments in the window waiting for approval. In no figure above. */
+  pendingCount: number;
+  pendingAmount: number;
   total: number;
   limit: number;
   offset: number;

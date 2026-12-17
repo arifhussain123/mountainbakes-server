@@ -63,6 +63,11 @@ const STUBS = `
     id uuid primary key default gen_random_uuid(), email text, display_name text, username text,
     role user_role, branch_id uuid, branch_name text,
     status user_status not null default 'active', must_change_password boolean default false);
+  -- What Pending Approvals reads of the loan register (its own migrations are tested elsewhere).
+  create table finance_loan_clients (id uuid primary key default gen_random_uuid(), client_name text);
+  create table finance_loan_entries (
+    id uuid primary key default gen_random_uuid(), voucher_no text, client_id uuid references finance_loan_clients (id),
+    description text, amount numeric, business_date date, status text, created_by_name text, branch_id uuid);
 `;
 
 const ACTORS = {
@@ -367,17 +372,21 @@ describe('Monthly Ledger Management', () => {
       values ('TXN-OLD-1', 'expense', $1, 'Rent', 'June rent, never sent', 1200, 'cash', 'cash', $2, 'draft')`, [EXPENSE_HEAD, `${JUNE}-20`]);
     await db.query(`insert into finance_income_approvals (branch_id, branch_name, business_date, total_amount, company_share_pct, branch_share_pct, status)
       values (gen_random_uuid(), 'Saddar', $1, 5000, 50, 50, 'pending_verification')`, [`${JUNE}-21`]);
+    // And a loan payment nobody approved; one already approved does not count.
+    await db.query(`with c as (insert into finance_loan_clients (client_name) values ('Tariq') returning id)
+      insert into finance_loan_entries (voucher_no, client_id, description, amount, business_date, status)
+      select v.no, c.id, 'Return', 700, $1::date, v.st from c, (values ('LN-1', 'pending_approval'), ('LN-2', 'posted')) as v(no, st)`, [`${JUNE}-22`]);
 
     const refused = await call('fadmin', 'POST', '/freeze', { month: JUNE });
     assert.equal(refused.status, 409);
-    assert.match(refused.body.error, /2 items in June .* awaiting approval/);
-    assert.equal((await call('auditor', 'GET', `/?month=${JUNE}`)).body.ledger.pendingCount, 2);
+    assert.match(refused.body.error, /3 items in June .* awaiting approval/);
+    assert.equal((await call('auditor', 'GET', `/?month=${JUNE}`)).body.ledger.pendingCount, 3);
 
-    // The same two, and only those, for June's dates.
+    // The same three, and only those, for June's dates.
     const res = await fetch(`${base}/api/finance/pending-approvals?from=${JUNE}-01&to=${JUNE}-30`, { headers: { Authorization: `Bearer ${TOKENS.auditor}` } });
     const items = ((await res.json()) as Json).items;
     assert.deepEqual(items.map((i: Json) => [i.kind, i.date, i.status]).sort(), [
-      ['branch_income', `${JUNE}-21`, 'pending_verification'], ['transaction', `${JUNE}-20`, 'draft'],
+      ['branch_income', `${JUNE}-21`, 'pending_verification'], ['loan_payment', `${JUNE}-22`, 'pending_approval'], ['transaction', `${JUNE}-20`, 'draft'],
     ]);
     // Undated (the Daily Ledger / mobile list): no branch_income kind.
     const all = ((await (await fetch(`${base}/api/finance/pending-approvals`, { headers: { Authorization: `Bearer ${TOKENS.auditor}` } })).json()) as Json).items;
@@ -400,7 +409,7 @@ describe('Monthly Ledger Management', () => {
     assert.equal(result.deleted.length, 1);
 
     // Gone from the list and from June's count; still in the table, stamped.
-    assert.equal((await call('auditor', 'GET', `/?month=${JUNE}`)).body.ledger.pendingCount, 1);
+    assert.equal((await call('auditor', 'GET', `/?month=${JUNE}`)).body.ledger.pendingCount, 2);
     const { rows } = await db.query<{ deleted_by_name: string; delete_reason: string }>(
       'select deleted_by_name, delete_reason from finance_income_approvals where id = $1', [income.id]);
     assert.deepEqual(rows[0], { deleted_by_name: 'fadmin@mb.test', delete_reason: 'Old approval, superseded by cash transfers' });

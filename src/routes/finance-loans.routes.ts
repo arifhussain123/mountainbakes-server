@@ -8,11 +8,13 @@ import {
   CreateLoanClientSchema,
   CreateLoanEntrySchema,
   LoanLedgerQuerySchema,
+  RejectLoanPaymentSchema,
   SetLoanClientStatusSchema,
   UpdateLoanClientSchema,
 } from '../shared';
 import { logFinanceAudit } from '../services/finance-audit.service';
 import {
+  approveLoanPayment,
   cancelLoanEntry,
   createLoanClient,
   getLoanClientDetail,
@@ -20,6 +22,7 @@ import {
   getLoanLedger,
   listLoanClients,
   postLoanEntry,
+  rejectLoanPayment,
   setLoanClientActive,
   updateLoanClient,
 } from '../services/finance-loans.service';
@@ -30,9 +33,11 @@ import {
  * Finance roles only, like the rest of /api/finance:
  *   read anything                  view
  *   add / edit a client            create
- *   post an entry                  create   (posts at once — no approval step)
+ *   record a loan                  create   (posts at once — no approval step)
+ *   record a payment               create   (waits for approval)
+ *   approve / reject a payment     approve  (approval posts its PV- / RV-)
  *   (de)activate a client          adjust
- *   cancel a posted entry          adjust   (with a reason; the row is kept)
+ *   cancel an entry                adjust   (with a reason; the row is kept)
  */
 
 export const router = Router();
@@ -150,9 +155,10 @@ router.post(
         entity: 'loan_entry',
         entityId: entry.id,
         entityRef: entry.voucherNo,
-        action: 'posted',
+        action: entry.status === 'pending_approval' ? 'submitted' : 'posted',
         newValues: {
           entryType: entry.entryType,
+          ...(entry.settles ? { settles: entry.settles } : {}),
           clientCode: entry.clientCode,
           clientName: entry.clientName,
           ledgerHeadName: entry.ledgerHeadName,
@@ -171,6 +177,48 @@ router.post(
   },
 );
 
+router.post('/entries/:id/approve', requireFinance('approve'), async (req: AuthRequest, res, next) => {
+  try {
+    const entry = await approveLoanPayment(idParam(req), actorOf(req));
+    await logFinanceAudit(req, {
+      entity: 'loan_entry',
+      entityId: entry.id,
+      entityRef: entry.voucherNo,
+      action: 'approved',
+      previousValues: { status: 'pending_approval' },
+      newValues: {
+        status: entry.status,
+        voucherNo: entry.ledgerVoucherNo,
+        settles: entry.settles,
+        amount: entry.amount,
+        ledgerHeadName: entry.ledgerHeadName,
+        clientCode: entry.clientCode,
+        clientName: entry.clientName,
+      },
+    });
+    res.json({ entry });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/entries/:id/reject', requireFinance('approve'), validate(RejectLoanPaymentSchema), async (req: AuthRequest, res, next) => {
+  try {
+    const entry = await rejectLoanPayment(idParam(req), req.body.reason, actorOf(req));
+    await logFinanceAudit(req, {
+      entity: 'loan_entry',
+      entityId: entry.id,
+      entityRef: entry.voucherNo,
+      action: 'rejected',
+      previousValues: { status: 'pending_approval' },
+      newValues: { status: entry.status, amount: entry.amount, reason: entry.cancelReason },
+    });
+    res.json({ entry });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.post('/entries/:id/cancel', requireFinance('adjust'), validate(CancelLoanEntrySchema), async (req: AuthRequest, res, next) => {
   try {
     const entry = await cancelLoanEntry(idParam(req), req.body.reason, actorOf(req));
@@ -179,7 +227,13 @@ router.post('/entries/:id/cancel', requireFinance('adjust'), validate(CancelLoan
       entityId: entry.id,
       entityRef: entry.voucherNo,
       action: 'reversed',
-      previousValues: { status: 'posted', debit: entry.debit, credit: entry.credit },
+      // A payment cancelled before it was approved never had an approver.
+      previousValues: {
+        status: entry.entryType === 'paid_payment' && !entry.ledgerEntryId ? 'pending_approval' : 'posted',
+        debit: entry.debit,
+        credit: entry.credit,
+        ...(entry.ledgerVoucherNo ? { voucherNo: entry.ledgerVoucherNo } : {}),
+      },
       newValues: { status: entry.status, reason: entry.cancelReason },
     });
     res.json({ entry });

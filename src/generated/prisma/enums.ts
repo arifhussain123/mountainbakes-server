@@ -265,7 +265,8 @@ export const finance_ledger_source = {
   branch_share_bonus: 'branch_share_bonus',
   employee_advance: 'employee_advance',
   cash_transfer: 'cash_transfer',
-  vendor_payment: 'vendor_payment'
+  vendor_payment: 'vendor_payment',
+  loan_payment: 'loan_payment'
 } as const
 
 export type finance_ledger_source = (typeof finance_ledger_source)[keyof typeof finance_ledger_source]

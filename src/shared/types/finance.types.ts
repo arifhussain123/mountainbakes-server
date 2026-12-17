@@ -255,6 +255,10 @@ export type LedgerSourceType =
   | 'branch_share_bonus'
   // Migration 115 — a vendor payment posted from procurement.
   | 'vendor_payment'
+  // Migration 20261217000003 — an approved loan payment (LN-): PV- against a
+  // refundable loan, RV- against a receivable one. `sourceId` is the
+  // finance_loan_entries row.
+  | 'loan_payment'
   // Migration 118 — a branch's cash / Easypaisa / bank handover, approved by
   // Finance. One debit under INC-BRANCH-CASH; `sourceId` is the cash_transfers
   // row, which carries the photo the Daily Ledger shows.
@@ -1206,8 +1210,8 @@ export const FINANCE_TICKET_REFERENCES = {
   // Migration 20261217000001: a Refundable & Receivable Loans register entry
   // (LN-). Amendable — amount, description, note — and deletable, where delete
   // CANCELS it (the register's own rule: an entry is never removed, it is
-  // struck through and leaves every balance). Never in ledger_entries, so no
-  // voucher moves either way.
+  // struck through and leaves every balance). An approved payment's PV-/RV-
+  // moves with it either way; a loan has no voucher.
   loan_entry:           { prefix: 'LN',  table: 'finance_loan_entries',     refColumn: 'voucher_no',   label: 'Loan Entry' },
 } as const;
 
@@ -2048,6 +2052,8 @@ export const FINANCE_AMENDABLE_FIELDS: Record<FinanceTicketReferenceType, Financ
    * a wrong one is a different entry — delete (cancel) it and post the right one.
    */
   loan_entry: [
+    // `false`: nothing is reversed or re-posted. An approved payment's PV-/RV- is
+    // corrected in place with it; a loan has no voucher.
     { key: 'amount', label: 'Amount', kind: 'money', movesLedger: false },
     { key: 'description', label: 'Description', kind: 'text', movesLedger: false },
     { key: 'note', label: 'Note', kind: 'text', movesLedger: false },
@@ -2298,13 +2304,14 @@ export interface FinanceDashboardRecordsPage {
  * returned for a DATE-RANGED request — the Monthly Ledger and Pending Approvals
  * by date — so clients that read the undated list keep the four kinds they know.
  */
-export type FinancePendingApprovalKind = 'transaction' | 'partner_expense' | 'salary' | 'advance' | 'branch_income';
+export type FinancePendingApprovalKind = 'transaction' | 'partner_expense' | 'salary' | 'advance' | 'loan_payment' | 'branch_income';
 
 export const FINANCE_PENDING_APPROVAL_LABELS: Record<FinancePendingApprovalKind, string> = {
   transaction: 'Income / Expense',
   partner_expense: 'Partner Expense',
   salary: 'Salary',
   advance: 'Employee Advance',
+  loan_payment: 'Loan Payment',
   branch_income: 'Branch Income Approval',
 };
 

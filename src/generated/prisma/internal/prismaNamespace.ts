@@ -11303,7 +11303,12 @@ export const Finance_loan_entriesScalarFieldEnum = {
   created_by: 'created_by',
   created_by_name: 'created_by_name',
   created_at: 'created_at',
-  updated_at: 'updated_at'
+  updated_at: 'updated_at',
+  settles: 'settles',
+  ledger_entry_id: 'ledger_entry_id',
+  approved_by: 'approved_by',
+  approved_by_name: 'approved_by_name',
+  approved_at: 'approved_at'
 } as const
 
 export type Finance_loan_entriesScalarFieldEnum = (typeof Finance_loan_entriesScalarFieldEnum)[keyof typeof Finance_loan_entriesScalarFieldEnum]

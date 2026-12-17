@@ -68,6 +68,11 @@ export type Finance_loan_entriesMinAggregateOutputType = {
   created_by_name: string | null
   created_at: Date | null
   updated_at: Date | null
+  settles: string | null
+  ledger_entry_id: string | null
+  approved_by: string | null
+  approved_by_name: string | null
+  approved_at: Date | null
 }
 
 export type Finance_loan_entriesMaxAggregateOutputType = {
@@ -97,6 +102,11 @@ export type Finance_loan_entriesMaxAggregateOutputType = {
   created_by_name: string | null
   created_at: Date | null
   updated_at: Date | null
+  settles: string | null
+  ledger_entry_id: string | null
+  approved_by: string | null
+  approved_by_name: string | null
+  approved_at: Date | null
 }
 
 export type Finance_loan_entriesCountAggregateOutputType = {
@@ -126,6 +136,11 @@ export type Finance_loan_entriesCountAggregateOutputType = {
   created_by_name: number
   created_at: number
   updated_at: number
+  settles: number
+  ledger_entry_id: number
+  approved_by: number
+  approved_by_name: number
+  approved_at: number
   _all: number
 }
 
@@ -171,6 +186,11 @@ export type Finance_loan_entriesMinAggregateInputType = {
   created_by_name?: true
   created_at?: true
   updated_at?: true
+  settles?: true
+  ledger_entry_id?: true
+  approved_by?: true
+  approved_by_name?: true
+  approved_at?: true
 }
 
 export type Finance_loan_entriesMaxAggregateInputType = {
@@ -200,6 +220,11 @@ export type Finance_loan_entriesMaxAggregateInputType = {
   created_by_name?: true
   created_at?: true
   updated_at?: true
+  settles?: true
+  ledger_entry_id?: true
+  approved_by?: true
+  approved_by_name?: true
+  approved_at?: true
 }
 
 export type Finance_loan_entriesCountAggregateInputType = {
@@ -229,6 +254,11 @@ export type Finance_loan_entriesCountAggregateInputType = {
   created_by_name?: true
   created_at?: true
   updated_at?: true
+  settles?: true
+  ledger_entry_id?: true
+  approved_by?: true
+  approved_by_name?: true
+  approved_at?: true
   _all?: true
 }
 
@@ -345,6 +375,11 @@ export type Finance_loan_entriesGroupByOutputType = {
   created_by_name: string | null
   created_at: Date
   updated_at: Date
+  settles: string | null
+  ledger_entry_id: string | null
+  approved_by: string | null
+  approved_by_name: string | null
+  approved_at: Date | null
   _count: Finance_loan_entriesCountAggregateOutputType | null
   _avg: Finance_loan_entriesAvgAggregateOutputType | null
   _sum: Finance_loan_entriesSumAggregateOutputType | null
@@ -397,7 +432,14 @@ export type finance_loan_entriesWhereInput = {
   created_by_name?: Prisma.StringNullableFilter<"finance_loan_entries"> | string | null
   created_at?: Prisma.DateTimeFilter<"finance_loan_entries"> | Date | string
   updated_at?: Prisma.DateTimeFilter<"finance_loan_entries"> | Date | string
+  settles?: Prisma.StringNullableFilter<"finance_loan_entries"> | string | null
+  ledger_entry_id?: Prisma.UuidNullableFilter<"finance_loan_entries"> | string | null
+  approved_by?: Prisma.UuidNullableFilter<"finance_loan_entries"> | string | null
+  approved_by_name?: Prisma.StringNullableFilter<"finance_loan_entries"> | string | null
+  approved_at?: Prisma.DateTimeNullableFilter<"finance_loan_entries"> | Date | string | null
+  users_finance_loan_entries_approved_byTousers?: Prisma.XOR<Prisma.UsersNullableScalarRelationFilter, Prisma.usersWhereInput> | null
   branches?: Prisma.XOR<Prisma.BranchesNullableScalarRelationFilter, Prisma.branchesWhereInput> | null
+  ledger_entries?: Prisma.XOR<Prisma.Ledger_entriesNullableScalarRelationFilter, Prisma.ledger_entriesWhereInput> | null
   users_finance_loan_entries_cancelled_byTousers?: Prisma.XOR<Prisma.UsersNullableScalarRelationFilter, Prisma.usersWhereInput> | null
   finance_loan_clients?: Prisma.XOR<Prisma.Finance_loan_clientsScalarRelationFilter, Prisma.finance_loan_clientsWhereInput>
   users_finance_loan_entries_created_byTousers?: Prisma.XOR<Prisma.UsersNullableScalarRelationFilter, Prisma.usersWhereInput> | null
@@ -431,7 +473,14 @@ export type finance_loan_entriesOrderByWithRelationInput = {
   created_by_name?: Prisma.SortOrderInput | Prisma.SortOrder
   created_at?: Prisma.SortOrder
   updated_at?: Prisma.SortOrder
+  settles?: Prisma.SortOrderInput | Prisma.SortOrder
+  ledger_entry_id?: Prisma.SortOrderInput | Prisma.SortOrder
+  approved_by?: Prisma.SortOrderInput | Prisma.SortOrder
+  approved_by_name?: Prisma.SortOrderInput | Prisma.SortOrder
+  approved_at?: Prisma.SortOrderInput | Prisma.SortOrder
+  users_finance_loan_entries_approved_byTousers?: Prisma.usersOrderByWithRelationInput
   branches?: Prisma.branchesOrderByWithRelationInput
+  ledger_entries?: Prisma.ledger_entriesOrderByWithRelationInput
   users_finance_loan_entries_cancelled_byTousers?: Prisma.usersOrderByWithRelationInput
   finance_loan_clients?: Prisma.finance_loan_clientsOrderByWithRelationInput
   users_finance_loan_entries_created_byTousers?: Prisma.usersOrderByWithRelationInput
@@ -443,6 +492,7 @@ export type finance_loan_entriesWhereUniqueInput = Prisma.AtLeast<{
   voucher_no?: string
   seq?: bigint | number
   request_id?: string
+  ledger_entry_id?: string
   AND?: Prisma.finance_loan_entriesWhereInput | Prisma.finance_loan_entriesWhereInput[]
   OR?: Prisma.finance_loan_entriesWhereInput[]
   NOT?: Prisma.finance_loan_entriesWhereInput | Prisma.finance_loan_entriesWhereInput[]
@@ -468,12 +518,18 @@ export type finance_loan_entriesWhereUniqueInput = Prisma.AtLeast<{
   created_by_name?: Prisma.StringNullableFilter<"finance_loan_entries"> | string | null
   created_at?: Prisma.DateTimeFilter<"finance_loan_entries"> | Date | string
   updated_at?: Prisma.DateTimeFilter<"finance_loan_entries"> | Date | string
+  settles?: Prisma.StringNullableFilter<"finance_loan_entries"> | string | null
+  approved_by?: Prisma.UuidNullableFilter<"finance_loan_entries"> | string | null
+  approved_by_name?: Prisma.StringNullableFilter<"finance_loan_entries"> | string | null
+  approved_at?: Prisma.DateTimeNullableFilter<"finance_loan_entries"> | Date | string | null
+  users_finance_loan_entries_approved_byTousers?: Prisma.XOR<Prisma.UsersNullableScalarRelationFilter, Prisma.usersWhereInput> | null
   branches?: Prisma.XOR<Prisma.BranchesNullableScalarRelationFilter, Prisma.branchesWhereInput> | null
+  ledger_entries?: Prisma.XOR<Prisma.Ledger_entriesNullableScalarRelationFilter, Prisma.ledger_entriesWhereInput> | null
   users_finance_loan_entries_cancelled_byTousers?: Prisma.XOR<Prisma.UsersNullableScalarRelationFilter, Prisma.usersWhereInput> | null
   finance_loan_clients?: Prisma.XOR<Prisma.Finance_loan_clientsScalarRelationFilter, Prisma.finance_loan_clientsWhereInput>
   users_finance_loan_entries_created_byTousers?: Prisma.XOR<Prisma.UsersNullableScalarRelationFilter, Prisma.usersWhereInput> | null
   ledger_heads?: Prisma.XOR<Prisma.Ledger_headsScalarRelationFilter, Prisma.ledger_headsWhereInput>
-}, "id" | "voucher_no" | "seq" | "request_id">
+}, "id" | "voucher_no" | "seq" | "request_id" | "ledger_entry_id">
 
 export type finance_loan_entriesOrderByWithAggregationInput = {
   id?: Prisma.SortOrder
@@ -502,6 +558,11 @@ export type finance_loan_entriesOrderByWithAggregationInput = {
   created_by_name?: Prisma.SortOrderInput | Prisma.SortOrder
   created_at?: Prisma.SortOrder
   updated_at?: Prisma.SortOrder
+  settles?: Prisma.SortOrderInput | Prisma.SortOrder
+  ledger_entry_id?: Prisma.SortOrderInput | Prisma.SortOrder
+  approved_by?: Prisma.SortOrderInput | Prisma.SortOrder
+  approved_by_name?: Prisma.SortOrderInput | Prisma.SortOrder
+  approved_at?: Prisma.SortOrderInput | Prisma.SortOrder
   _count?: Prisma.finance_loan_entriesCountOrderByAggregateInput
   _avg?: Prisma.finance_loan_entriesAvgOrderByAggregateInput
   _max?: Prisma.finance_loan_entriesMaxOrderByAggregateInput
@@ -539,6 +600,11 @@ export type finance_loan_entriesScalarWhereWithAggregatesInput = {
   created_by_name?: Prisma.StringNullableWithAggregatesFilter<"finance_loan_entries"> | string | null
   created_at?: Prisma.DateTimeWithAggregatesFilter<"finance_loan_entries"> | Date | string
   updated_at?: Prisma.DateTimeWithAggregatesFilter<"finance_loan_entries"> | Date | string
+  settles?: Prisma.StringNullableWithAggregatesFilter<"finance_loan_entries"> | string | null
+  ledger_entry_id?: Prisma.UuidNullableWithAggregatesFilter<"finance_loan_entries"> | string | null
+  approved_by?: Prisma.UuidNullableWithAggregatesFilter<"finance_loan_entries"> | string | null
+  approved_by_name?: Prisma.StringNullableWithAggregatesFilter<"finance_loan_entries"> | string | null
+  approved_at?: Prisma.DateTimeNullableWithAggregatesFilter<"finance_loan_entries"> | Date | string | null
 }
 
 export type finance_loan_entriesCreateInput = {
@@ -563,7 +629,12 @@ export type finance_loan_entriesCreateInput = {
   created_by_name?: string | null
   created_at?: Date | string
   updated_at?: Date | string
+  settles?: string | null
+  approved_by_name?: string | null
+  approved_at?: Date | string | null
+  users_finance_loan_entries_approved_byTousers?: Prisma.usersCreateNestedOneWithoutFinance_loan_entries_finance_loan_entries_approved_byTousersInput
   branches?: Prisma.branchesCreateNestedOneWithoutFinance_loan_entriesInput
+  ledger_entries?: Prisma.ledger_entriesCreateNestedOneWithoutFinance_loan_entriesInput
   users_finance_loan_entries_cancelled_byTousers?: Prisma.usersCreateNestedOneWithoutFinance_loan_entries_finance_loan_entries_cancelled_byTousersInput
   finance_loan_clients: Prisma.finance_loan_clientsCreateNestedOneWithoutFinance_loan_entriesInput
   users_finance_loan_entries_created_byTousers?: Prisma.usersCreateNestedOneWithoutFinance_loan_entries_finance_loan_entries_created_byTousersInput
@@ -597,6 +668,11 @@ export type finance_loan_entriesUncheckedCreateInput = {
   created_by_name?: string | null
   created_at?: Date | string
   updated_at?: Date | string
+  settles?: string | null
+  ledger_entry_id?: string | null
+  approved_by?: string | null
+  approved_by_name?: string | null
+  approved_at?: Date | string | null
 }
 
 export type finance_loan_entriesUpdateInput = {
@@ -621,7 +697,12 @@ export type finance_loan_entriesUpdateInput = {
   created_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   created_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updated_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  settles?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_at?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  users_finance_loan_entries_approved_byTousers?: Prisma.usersUpdateOneWithoutFinance_loan_entries_finance_loan_entries_approved_byTousersNestedInput
   branches?: Prisma.branchesUpdateOneWithoutFinance_loan_entriesNestedInput
+  ledger_entries?: Prisma.ledger_entriesUpdateOneWithoutFinance_loan_entriesNestedInput
   users_finance_loan_entries_cancelled_byTousers?: Prisma.usersUpdateOneWithoutFinance_loan_entries_finance_loan_entries_cancelled_byTousersNestedInput
   finance_loan_clients?: Prisma.finance_loan_clientsUpdateOneRequiredWithoutFinance_loan_entriesNestedInput
   users_finance_loan_entries_created_byTousers?: Prisma.usersUpdateOneWithoutFinance_loan_entries_finance_loan_entries_created_byTousersNestedInput
@@ -655,6 +736,11 @@ export type finance_loan_entriesUncheckedUpdateInput = {
   created_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   created_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updated_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  settles?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ledger_entry_id?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_at?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
 }
 
 export type finance_loan_entriesCreateManyInput = {
@@ -684,6 +770,11 @@ export type finance_loan_entriesCreateManyInput = {
   created_by_name?: string | null
   created_at?: Date | string
   updated_at?: Date | string
+  settles?: string | null
+  ledger_entry_id?: string | null
+  approved_by?: string | null
+  approved_by_name?: string | null
+  approved_at?: Date | string | null
 }
 
 export type finance_loan_entriesUpdateManyMutationInput = {
@@ -708,6 +799,9 @@ export type finance_loan_entriesUpdateManyMutationInput = {
   created_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   created_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updated_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  settles?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_at?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
 }
 
 export type finance_loan_entriesUncheckedUpdateManyInput = {
@@ -737,6 +831,11 @@ export type finance_loan_entriesUncheckedUpdateManyInput = {
   created_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   created_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updated_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  settles?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ledger_entry_id?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_at?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
 }
 
 export type Finance_loan_entriesListRelationFilter = {
@@ -747,6 +846,11 @@ export type Finance_loan_entriesListRelationFilter = {
 
 export type finance_loan_entriesOrderByRelationAggregateInput = {
   _count?: Prisma.SortOrder
+}
+
+export type Finance_loan_entriesNullableScalarRelationFilter = {
+  is?: Prisma.finance_loan_entriesWhereInput | null
+  isNot?: Prisma.finance_loan_entriesWhereInput | null
 }
 
 export type finance_loan_entriesCountOrderByAggregateInput = {
@@ -776,6 +880,11 @@ export type finance_loan_entriesCountOrderByAggregateInput = {
   created_by_name?: Prisma.SortOrder
   created_at?: Prisma.SortOrder
   updated_at?: Prisma.SortOrder
+  settles?: Prisma.SortOrder
+  ledger_entry_id?: Prisma.SortOrder
+  approved_by?: Prisma.SortOrder
+  approved_by_name?: Prisma.SortOrder
+  approved_at?: Prisma.SortOrder
 }
 
 export type finance_loan_entriesAvgOrderByAggregateInput = {
@@ -812,6 +921,11 @@ export type finance_loan_entriesMaxOrderByAggregateInput = {
   created_by_name?: Prisma.SortOrder
   created_at?: Prisma.SortOrder
   updated_at?: Prisma.SortOrder
+  settles?: Prisma.SortOrder
+  ledger_entry_id?: Prisma.SortOrder
+  approved_by?: Prisma.SortOrder
+  approved_by_name?: Prisma.SortOrder
+  approved_at?: Prisma.SortOrder
 }
 
 export type finance_loan_entriesMinOrderByAggregateInput = {
@@ -841,6 +955,11 @@ export type finance_loan_entriesMinOrderByAggregateInput = {
   created_by_name?: Prisma.SortOrder
   created_at?: Prisma.SortOrder
   updated_at?: Prisma.SortOrder
+  settles?: Prisma.SortOrder
+  ledger_entry_id?: Prisma.SortOrder
+  approved_by?: Prisma.SortOrder
+  approved_by_name?: Prisma.SortOrder
+  approved_at?: Prisma.SortOrder
 }
 
 export type finance_loan_entriesSumOrderByAggregateInput = {
@@ -892,6 +1011,38 @@ export type finance_loan_entriesUncheckedUpdateManyWithoutBranchesNestedInput = 
   deleteMany?: Prisma.finance_loan_entriesScalarWhereInput | Prisma.finance_loan_entriesScalarWhereInput[]
 }
 
+export type finance_loan_entriesCreateNestedOneWithoutLedger_entriesInput = {
+  create?: Prisma.XOR<Prisma.finance_loan_entriesCreateWithoutLedger_entriesInput, Prisma.finance_loan_entriesUncheckedCreateWithoutLedger_entriesInput>
+  connectOrCreate?: Prisma.finance_loan_entriesCreateOrConnectWithoutLedger_entriesInput
+  connect?: Prisma.finance_loan_entriesWhereUniqueInput
+}
+
+export type finance_loan_entriesUncheckedCreateNestedOneWithoutLedger_entriesInput = {
+  create?: Prisma.XOR<Prisma.finance_loan_entriesCreateWithoutLedger_entriesInput, Prisma.finance_loan_entriesUncheckedCreateWithoutLedger_entriesInput>
+  connectOrCreate?: Prisma.finance_loan_entriesCreateOrConnectWithoutLedger_entriesInput
+  connect?: Prisma.finance_loan_entriesWhereUniqueInput
+}
+
+export type finance_loan_entriesUpdateOneWithoutLedger_entriesNestedInput = {
+  create?: Prisma.XOR<Prisma.finance_loan_entriesCreateWithoutLedger_entriesInput, Prisma.finance_loan_entriesUncheckedCreateWithoutLedger_entriesInput>
+  connectOrCreate?: Prisma.finance_loan_entriesCreateOrConnectWithoutLedger_entriesInput
+  upsert?: Prisma.finance_loan_entriesUpsertWithoutLedger_entriesInput
+  disconnect?: Prisma.finance_loan_entriesWhereInput | boolean
+  delete?: Prisma.finance_loan_entriesWhereInput | boolean
+  connect?: Prisma.finance_loan_entriesWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.finance_loan_entriesUpdateToOneWithWhereWithoutLedger_entriesInput, Prisma.finance_loan_entriesUpdateWithoutLedger_entriesInput>, Prisma.finance_loan_entriesUncheckedUpdateWithoutLedger_entriesInput>
+}
+
+export type finance_loan_entriesUncheckedUpdateOneWithoutLedger_entriesNestedInput = {
+  create?: Prisma.XOR<Prisma.finance_loan_entriesCreateWithoutLedger_entriesInput, Prisma.finance_loan_entriesUncheckedCreateWithoutLedger_entriesInput>
+  connectOrCreate?: Prisma.finance_loan_entriesCreateOrConnectWithoutLedger_entriesInput
+  upsert?: Prisma.finance_loan_entriesUpsertWithoutLedger_entriesInput
+  disconnect?: Prisma.finance_loan_entriesWhereInput | boolean
+  delete?: Prisma.finance_loan_entriesWhereInput | boolean
+  connect?: Prisma.finance_loan_entriesWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.finance_loan_entriesUpdateToOneWithWhereWithoutLedger_entriesInput, Prisma.finance_loan_entriesUpdateWithoutLedger_entriesInput>, Prisma.finance_loan_entriesUncheckedUpdateWithoutLedger_entriesInput>
+}
+
 export type finance_loan_entriesCreateNestedManyWithoutLedger_headsInput = {
   create?: Prisma.XOR<Prisma.finance_loan_entriesCreateWithoutLedger_headsInput, Prisma.finance_loan_entriesUncheckedCreateWithoutLedger_headsInput> | Prisma.finance_loan_entriesCreateWithoutLedger_headsInput[] | Prisma.finance_loan_entriesUncheckedCreateWithoutLedger_headsInput[]
   connectOrCreate?: Prisma.finance_loan_entriesCreateOrConnectWithoutLedger_headsInput | Prisma.finance_loan_entriesCreateOrConnectWithoutLedger_headsInput[]
@@ -934,6 +1085,13 @@ export type finance_loan_entriesUncheckedUpdateManyWithoutLedger_headsNestedInpu
   deleteMany?: Prisma.finance_loan_entriesScalarWhereInput | Prisma.finance_loan_entriesScalarWhereInput[]
 }
 
+export type finance_loan_entriesCreateNestedManyWithoutUsers_finance_loan_entries_approved_byTousersInput = {
+  create?: Prisma.XOR<Prisma.finance_loan_entriesCreateWithoutUsers_finance_loan_entries_approved_byTousersInput, Prisma.finance_loan_entriesUncheckedCreateWithoutUsers_finance_loan_entries_approved_byTousersInput> | Prisma.finance_loan_entriesCreateWithoutUsers_finance_loan_entries_approved_byTousersInput[] | Prisma.finance_loan_entriesUncheckedCreateWithoutUsers_finance_loan_entries_approved_byTousersInput[]
+  connectOrCreate?: Prisma.finance_loan_entriesCreateOrConnectWithoutUsers_finance_loan_entries_approved_byTousersInput | Prisma.finance_loan_entriesCreateOrConnectWithoutUsers_finance_loan_entries_approved_byTousersInput[]
+  createMany?: Prisma.finance_loan_entriesCreateManyUsers_finance_loan_entries_approved_byTousersInputEnvelope
+  connect?: Prisma.finance_loan_entriesWhereUniqueInput | Prisma.finance_loan_entriesWhereUniqueInput[]
+}
+
 export type finance_loan_entriesCreateNestedManyWithoutUsers_finance_loan_entries_cancelled_byTousersInput = {
   create?: Prisma.XOR<Prisma.finance_loan_entriesCreateWithoutUsers_finance_loan_entries_cancelled_byTousersInput, Prisma.finance_loan_entriesUncheckedCreateWithoutUsers_finance_loan_entries_cancelled_byTousersInput> | Prisma.finance_loan_entriesCreateWithoutUsers_finance_loan_entries_cancelled_byTousersInput[] | Prisma.finance_loan_entriesUncheckedCreateWithoutUsers_finance_loan_entries_cancelled_byTousersInput[]
   connectOrCreate?: Prisma.finance_loan_entriesCreateOrConnectWithoutUsers_finance_loan_entries_cancelled_byTousersInput | Prisma.finance_loan_entriesCreateOrConnectWithoutUsers_finance_loan_entries_cancelled_byTousersInput[]
@@ -945,6 +1103,13 @@ export type finance_loan_entriesCreateNestedManyWithoutUsers_finance_loan_entrie
   create?: Prisma.XOR<Prisma.finance_loan_entriesCreateWithoutUsers_finance_loan_entries_created_byTousersInput, Prisma.finance_loan_entriesUncheckedCreateWithoutUsers_finance_loan_entries_created_byTousersInput> | Prisma.finance_loan_entriesCreateWithoutUsers_finance_loan_entries_created_byTousersInput[] | Prisma.finance_loan_entriesUncheckedCreateWithoutUsers_finance_loan_entries_created_byTousersInput[]
   connectOrCreate?: Prisma.finance_loan_entriesCreateOrConnectWithoutUsers_finance_loan_entries_created_byTousersInput | Prisma.finance_loan_entriesCreateOrConnectWithoutUsers_finance_loan_entries_created_byTousersInput[]
   createMany?: Prisma.finance_loan_entriesCreateManyUsers_finance_loan_entries_created_byTousersInputEnvelope
+  connect?: Prisma.finance_loan_entriesWhereUniqueInput | Prisma.finance_loan_entriesWhereUniqueInput[]
+}
+
+export type finance_loan_entriesUncheckedCreateNestedManyWithoutUsers_finance_loan_entries_approved_byTousersInput = {
+  create?: Prisma.XOR<Prisma.finance_loan_entriesCreateWithoutUsers_finance_loan_entries_approved_byTousersInput, Prisma.finance_loan_entriesUncheckedCreateWithoutUsers_finance_loan_entries_approved_byTousersInput> | Prisma.finance_loan_entriesCreateWithoutUsers_finance_loan_entries_approved_byTousersInput[] | Prisma.finance_loan_entriesUncheckedCreateWithoutUsers_finance_loan_entries_approved_byTousersInput[]
+  connectOrCreate?: Prisma.finance_loan_entriesCreateOrConnectWithoutUsers_finance_loan_entries_approved_byTousersInput | Prisma.finance_loan_entriesCreateOrConnectWithoutUsers_finance_loan_entries_approved_byTousersInput[]
+  createMany?: Prisma.finance_loan_entriesCreateManyUsers_finance_loan_entries_approved_byTousersInputEnvelope
   connect?: Prisma.finance_loan_entriesWhereUniqueInput | Prisma.finance_loan_entriesWhereUniqueInput[]
 }
 
@@ -960,6 +1125,20 @@ export type finance_loan_entriesUncheckedCreateNestedManyWithoutUsers_finance_lo
   connectOrCreate?: Prisma.finance_loan_entriesCreateOrConnectWithoutUsers_finance_loan_entries_created_byTousersInput | Prisma.finance_loan_entriesCreateOrConnectWithoutUsers_finance_loan_entries_created_byTousersInput[]
   createMany?: Prisma.finance_loan_entriesCreateManyUsers_finance_loan_entries_created_byTousersInputEnvelope
   connect?: Prisma.finance_loan_entriesWhereUniqueInput | Prisma.finance_loan_entriesWhereUniqueInput[]
+}
+
+export type finance_loan_entriesUpdateManyWithoutUsers_finance_loan_entries_approved_byTousersNestedInput = {
+  create?: Prisma.XOR<Prisma.finance_loan_entriesCreateWithoutUsers_finance_loan_entries_approved_byTousersInput, Prisma.finance_loan_entriesUncheckedCreateWithoutUsers_finance_loan_entries_approved_byTousersInput> | Prisma.finance_loan_entriesCreateWithoutUsers_finance_loan_entries_approved_byTousersInput[] | Prisma.finance_loan_entriesUncheckedCreateWithoutUsers_finance_loan_entries_approved_byTousersInput[]
+  connectOrCreate?: Prisma.finance_loan_entriesCreateOrConnectWithoutUsers_finance_loan_entries_approved_byTousersInput | Prisma.finance_loan_entriesCreateOrConnectWithoutUsers_finance_loan_entries_approved_byTousersInput[]
+  upsert?: Prisma.finance_loan_entriesUpsertWithWhereUniqueWithoutUsers_finance_loan_entries_approved_byTousersInput | Prisma.finance_loan_entriesUpsertWithWhereUniqueWithoutUsers_finance_loan_entries_approved_byTousersInput[]
+  createMany?: Prisma.finance_loan_entriesCreateManyUsers_finance_loan_entries_approved_byTousersInputEnvelope
+  set?: Prisma.finance_loan_entriesWhereUniqueInput | Prisma.finance_loan_entriesWhereUniqueInput[]
+  disconnect?: Prisma.finance_loan_entriesWhereUniqueInput | Prisma.finance_loan_entriesWhereUniqueInput[]
+  delete?: Prisma.finance_loan_entriesWhereUniqueInput | Prisma.finance_loan_entriesWhereUniqueInput[]
+  connect?: Prisma.finance_loan_entriesWhereUniqueInput | Prisma.finance_loan_entriesWhereUniqueInput[]
+  update?: Prisma.finance_loan_entriesUpdateWithWhereUniqueWithoutUsers_finance_loan_entries_approved_byTousersInput | Prisma.finance_loan_entriesUpdateWithWhereUniqueWithoutUsers_finance_loan_entries_approved_byTousersInput[]
+  updateMany?: Prisma.finance_loan_entriesUpdateManyWithWhereWithoutUsers_finance_loan_entries_approved_byTousersInput | Prisma.finance_loan_entriesUpdateManyWithWhereWithoutUsers_finance_loan_entries_approved_byTousersInput[]
+  deleteMany?: Prisma.finance_loan_entriesScalarWhereInput | Prisma.finance_loan_entriesScalarWhereInput[]
 }
 
 export type finance_loan_entriesUpdateManyWithoutUsers_finance_loan_entries_cancelled_byTousersNestedInput = {
@@ -987,6 +1166,20 @@ export type finance_loan_entriesUpdateManyWithoutUsers_finance_loan_entries_crea
   connect?: Prisma.finance_loan_entriesWhereUniqueInput | Prisma.finance_loan_entriesWhereUniqueInput[]
   update?: Prisma.finance_loan_entriesUpdateWithWhereUniqueWithoutUsers_finance_loan_entries_created_byTousersInput | Prisma.finance_loan_entriesUpdateWithWhereUniqueWithoutUsers_finance_loan_entries_created_byTousersInput[]
   updateMany?: Prisma.finance_loan_entriesUpdateManyWithWhereWithoutUsers_finance_loan_entries_created_byTousersInput | Prisma.finance_loan_entriesUpdateManyWithWhereWithoutUsers_finance_loan_entries_created_byTousersInput[]
+  deleteMany?: Prisma.finance_loan_entriesScalarWhereInput | Prisma.finance_loan_entriesScalarWhereInput[]
+}
+
+export type finance_loan_entriesUncheckedUpdateManyWithoutUsers_finance_loan_entries_approved_byTousersNestedInput = {
+  create?: Prisma.XOR<Prisma.finance_loan_entriesCreateWithoutUsers_finance_loan_entries_approved_byTousersInput, Prisma.finance_loan_entriesUncheckedCreateWithoutUsers_finance_loan_entries_approved_byTousersInput> | Prisma.finance_loan_entriesCreateWithoutUsers_finance_loan_entries_approved_byTousersInput[] | Prisma.finance_loan_entriesUncheckedCreateWithoutUsers_finance_loan_entries_approved_byTousersInput[]
+  connectOrCreate?: Prisma.finance_loan_entriesCreateOrConnectWithoutUsers_finance_loan_entries_approved_byTousersInput | Prisma.finance_loan_entriesCreateOrConnectWithoutUsers_finance_loan_entries_approved_byTousersInput[]
+  upsert?: Prisma.finance_loan_entriesUpsertWithWhereUniqueWithoutUsers_finance_loan_entries_approved_byTousersInput | Prisma.finance_loan_entriesUpsertWithWhereUniqueWithoutUsers_finance_loan_entries_approved_byTousersInput[]
+  createMany?: Prisma.finance_loan_entriesCreateManyUsers_finance_loan_entries_approved_byTousersInputEnvelope
+  set?: Prisma.finance_loan_entriesWhereUniqueInput | Prisma.finance_loan_entriesWhereUniqueInput[]
+  disconnect?: Prisma.finance_loan_entriesWhereUniqueInput | Prisma.finance_loan_entriesWhereUniqueInput[]
+  delete?: Prisma.finance_loan_entriesWhereUniqueInput | Prisma.finance_loan_entriesWhereUniqueInput[]
+  connect?: Prisma.finance_loan_entriesWhereUniqueInput | Prisma.finance_loan_entriesWhereUniqueInput[]
+  update?: Prisma.finance_loan_entriesUpdateWithWhereUniqueWithoutUsers_finance_loan_entries_approved_byTousersInput | Prisma.finance_loan_entriesUpdateWithWhereUniqueWithoutUsers_finance_loan_entries_approved_byTousersInput[]
+  updateMany?: Prisma.finance_loan_entriesUpdateManyWithWhereWithoutUsers_finance_loan_entries_approved_byTousersInput | Prisma.finance_loan_entriesUpdateManyWithWhereWithoutUsers_finance_loan_entries_approved_byTousersInput[]
   deleteMany?: Prisma.finance_loan_entriesScalarWhereInput | Prisma.finance_loan_entriesScalarWhereInput[]
 }
 
@@ -1082,6 +1275,11 @@ export type finance_loan_entriesCreateWithoutBranchesInput = {
   created_by_name?: string | null
   created_at?: Date | string
   updated_at?: Date | string
+  settles?: string | null
+  approved_by_name?: string | null
+  approved_at?: Date | string | null
+  users_finance_loan_entries_approved_byTousers?: Prisma.usersCreateNestedOneWithoutFinance_loan_entries_finance_loan_entries_approved_byTousersInput
+  ledger_entries?: Prisma.ledger_entriesCreateNestedOneWithoutFinance_loan_entriesInput
   users_finance_loan_entries_cancelled_byTousers?: Prisma.usersCreateNestedOneWithoutFinance_loan_entries_finance_loan_entries_cancelled_byTousersInput
   finance_loan_clients: Prisma.finance_loan_clientsCreateNestedOneWithoutFinance_loan_entriesInput
   users_finance_loan_entries_created_byTousers?: Prisma.usersCreateNestedOneWithoutFinance_loan_entries_finance_loan_entries_created_byTousersInput
@@ -1114,6 +1312,11 @@ export type finance_loan_entriesUncheckedCreateWithoutBranchesInput = {
   created_by_name?: string | null
   created_at?: Date | string
   updated_at?: Date | string
+  settles?: string | null
+  ledger_entry_id?: string | null
+  approved_by?: string | null
+  approved_by_name?: string | null
+  approved_at?: Date | string | null
 }
 
 export type finance_loan_entriesCreateOrConnectWithoutBranchesInput = {
@@ -1172,6 +1375,159 @@ export type finance_loan_entriesScalarWhereInput = {
   created_by_name?: Prisma.StringNullableFilter<"finance_loan_entries"> | string | null
   created_at?: Prisma.DateTimeFilter<"finance_loan_entries"> | Date | string
   updated_at?: Prisma.DateTimeFilter<"finance_loan_entries"> | Date | string
+  settles?: Prisma.StringNullableFilter<"finance_loan_entries"> | string | null
+  ledger_entry_id?: Prisma.UuidNullableFilter<"finance_loan_entries"> | string | null
+  approved_by?: Prisma.UuidNullableFilter<"finance_loan_entries"> | string | null
+  approved_by_name?: Prisma.StringNullableFilter<"finance_loan_entries"> | string | null
+  approved_at?: Prisma.DateTimeNullableFilter<"finance_loan_entries"> | Date | string | null
+}
+
+export type finance_loan_entriesCreateWithoutLedger_entriesInput = {
+  id?: string
+  voucher_no: string
+  seq?: bigint | number
+  entry_type: string
+  ledger_head_name: string
+  branch_name?: string | null
+  business_date: Date | string
+  amount: runtime.Decimal | runtime.DecimalJsLike | number | string
+  debit?: runtime.Decimal | runtime.DecimalJsLike | number | string
+  credit?: runtime.Decimal | runtime.DecimalJsLike | number | string
+  payment_method?: string | null
+  description: string
+  note?: string | null
+  status?: string
+  cancel_reason?: string | null
+  cancelled_by_name?: string | null
+  cancelled_at?: Date | string | null
+  request_id: string
+  created_by_name?: string | null
+  created_at?: Date | string
+  updated_at?: Date | string
+  settles?: string | null
+  approved_by_name?: string | null
+  approved_at?: Date | string | null
+  users_finance_loan_entries_approved_byTousers?: Prisma.usersCreateNestedOneWithoutFinance_loan_entries_finance_loan_entries_approved_byTousersInput
+  branches?: Prisma.branchesCreateNestedOneWithoutFinance_loan_entriesInput
+  users_finance_loan_entries_cancelled_byTousers?: Prisma.usersCreateNestedOneWithoutFinance_loan_entries_finance_loan_entries_cancelled_byTousersInput
+  finance_loan_clients: Prisma.finance_loan_clientsCreateNestedOneWithoutFinance_loan_entriesInput
+  users_finance_loan_entries_created_byTousers?: Prisma.usersCreateNestedOneWithoutFinance_loan_entries_finance_loan_entries_created_byTousersInput
+  ledger_heads: Prisma.ledger_headsCreateNestedOneWithoutFinance_loan_entriesInput
+}
+
+export type finance_loan_entriesUncheckedCreateWithoutLedger_entriesInput = {
+  id?: string
+  voucher_no: string
+  seq?: bigint | number
+  client_id: string
+  entry_type: string
+  ledger_head_id: string
+  ledger_head_name: string
+  branch_id?: string | null
+  branch_name?: string | null
+  business_date: Date | string
+  amount: runtime.Decimal | runtime.DecimalJsLike | number | string
+  debit?: runtime.Decimal | runtime.DecimalJsLike | number | string
+  credit?: runtime.Decimal | runtime.DecimalJsLike | number | string
+  payment_method?: string | null
+  description: string
+  note?: string | null
+  status?: string
+  cancel_reason?: string | null
+  cancelled_by?: string | null
+  cancelled_by_name?: string | null
+  cancelled_at?: Date | string | null
+  request_id: string
+  created_by?: string | null
+  created_by_name?: string | null
+  created_at?: Date | string
+  updated_at?: Date | string
+  settles?: string | null
+  approved_by?: string | null
+  approved_by_name?: string | null
+  approved_at?: Date | string | null
+}
+
+export type finance_loan_entriesCreateOrConnectWithoutLedger_entriesInput = {
+  where: Prisma.finance_loan_entriesWhereUniqueInput
+  create: Prisma.XOR<Prisma.finance_loan_entriesCreateWithoutLedger_entriesInput, Prisma.finance_loan_entriesUncheckedCreateWithoutLedger_entriesInput>
+}
+
+export type finance_loan_entriesUpsertWithoutLedger_entriesInput = {
+  update: Prisma.XOR<Prisma.finance_loan_entriesUpdateWithoutLedger_entriesInput, Prisma.finance_loan_entriesUncheckedUpdateWithoutLedger_entriesInput>
+  create: Prisma.XOR<Prisma.finance_loan_entriesCreateWithoutLedger_entriesInput, Prisma.finance_loan_entriesUncheckedCreateWithoutLedger_entriesInput>
+  where?: Prisma.finance_loan_entriesWhereInput
+}
+
+export type finance_loan_entriesUpdateToOneWithWhereWithoutLedger_entriesInput = {
+  where?: Prisma.finance_loan_entriesWhereInput
+  data: Prisma.XOR<Prisma.finance_loan_entriesUpdateWithoutLedger_entriesInput, Prisma.finance_loan_entriesUncheckedUpdateWithoutLedger_entriesInput>
+}
+
+export type finance_loan_entriesUpdateWithoutLedger_entriesInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  voucher_no?: Prisma.StringFieldUpdateOperationsInput | string
+  seq?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  entry_type?: Prisma.StringFieldUpdateOperationsInput | string
+  ledger_head_name?: Prisma.StringFieldUpdateOperationsInput | string
+  branch_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  business_date?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  amount?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
+  debit?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
+  credit?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
+  payment_method?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  description?: Prisma.StringFieldUpdateOperationsInput | string
+  note?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  status?: Prisma.StringFieldUpdateOperationsInput | string
+  cancel_reason?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  cancelled_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  cancelled_at?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  request_id?: Prisma.StringFieldUpdateOperationsInput | string
+  created_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  created_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updated_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  settles?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_at?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  users_finance_loan_entries_approved_byTousers?: Prisma.usersUpdateOneWithoutFinance_loan_entries_finance_loan_entries_approved_byTousersNestedInput
+  branches?: Prisma.branchesUpdateOneWithoutFinance_loan_entriesNestedInput
+  users_finance_loan_entries_cancelled_byTousers?: Prisma.usersUpdateOneWithoutFinance_loan_entries_finance_loan_entries_cancelled_byTousersNestedInput
+  finance_loan_clients?: Prisma.finance_loan_clientsUpdateOneRequiredWithoutFinance_loan_entriesNestedInput
+  users_finance_loan_entries_created_byTousers?: Prisma.usersUpdateOneWithoutFinance_loan_entries_finance_loan_entries_created_byTousersNestedInput
+  ledger_heads?: Prisma.ledger_headsUpdateOneRequiredWithoutFinance_loan_entriesNestedInput
+}
+
+export type finance_loan_entriesUncheckedUpdateWithoutLedger_entriesInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  voucher_no?: Prisma.StringFieldUpdateOperationsInput | string
+  seq?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  client_id?: Prisma.StringFieldUpdateOperationsInput | string
+  entry_type?: Prisma.StringFieldUpdateOperationsInput | string
+  ledger_head_id?: Prisma.StringFieldUpdateOperationsInput | string
+  ledger_head_name?: Prisma.StringFieldUpdateOperationsInput | string
+  branch_id?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  branch_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  business_date?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  amount?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
+  debit?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
+  credit?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
+  payment_method?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  description?: Prisma.StringFieldUpdateOperationsInput | string
+  note?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  status?: Prisma.StringFieldUpdateOperationsInput | string
+  cancel_reason?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  cancelled_by?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  cancelled_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  cancelled_at?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  request_id?: Prisma.StringFieldUpdateOperationsInput | string
+  created_by?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  created_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  created_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updated_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  settles?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_at?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
 }
 
 export type finance_loan_entriesCreateWithoutLedger_headsInput = {
@@ -1196,7 +1552,12 @@ export type finance_loan_entriesCreateWithoutLedger_headsInput = {
   created_by_name?: string | null
   created_at?: Date | string
   updated_at?: Date | string
+  settles?: string | null
+  approved_by_name?: string | null
+  approved_at?: Date | string | null
+  users_finance_loan_entries_approved_byTousers?: Prisma.usersCreateNestedOneWithoutFinance_loan_entries_finance_loan_entries_approved_byTousersInput
   branches?: Prisma.branchesCreateNestedOneWithoutFinance_loan_entriesInput
+  ledger_entries?: Prisma.ledger_entriesCreateNestedOneWithoutFinance_loan_entriesInput
   users_finance_loan_entries_cancelled_byTousers?: Prisma.usersCreateNestedOneWithoutFinance_loan_entries_finance_loan_entries_cancelled_byTousersInput
   finance_loan_clients: Prisma.finance_loan_clientsCreateNestedOneWithoutFinance_loan_entriesInput
   users_finance_loan_entries_created_byTousers?: Prisma.usersCreateNestedOneWithoutFinance_loan_entries_finance_loan_entries_created_byTousersInput
@@ -1228,6 +1589,11 @@ export type finance_loan_entriesUncheckedCreateWithoutLedger_headsInput = {
   created_by_name?: string | null
   created_at?: Date | string
   updated_at?: Date | string
+  settles?: string | null
+  ledger_entry_id?: string | null
+  approved_by?: string | null
+  approved_by_name?: string | null
+  approved_at?: Date | string | null
 }
 
 export type finance_loan_entriesCreateOrConnectWithoutLedger_headsInput = {
@@ -1256,6 +1622,82 @@ export type finance_loan_entriesUpdateManyWithWhereWithoutLedger_headsInput = {
   data: Prisma.XOR<Prisma.finance_loan_entriesUpdateManyMutationInput, Prisma.finance_loan_entriesUncheckedUpdateManyWithoutLedger_headsInput>
 }
 
+export type finance_loan_entriesCreateWithoutUsers_finance_loan_entries_approved_byTousersInput = {
+  id?: string
+  voucher_no: string
+  seq?: bigint | number
+  entry_type: string
+  ledger_head_name: string
+  branch_name?: string | null
+  business_date: Date | string
+  amount: runtime.Decimal | runtime.DecimalJsLike | number | string
+  debit?: runtime.Decimal | runtime.DecimalJsLike | number | string
+  credit?: runtime.Decimal | runtime.DecimalJsLike | number | string
+  payment_method?: string | null
+  description: string
+  note?: string | null
+  status?: string
+  cancel_reason?: string | null
+  cancelled_by_name?: string | null
+  cancelled_at?: Date | string | null
+  request_id: string
+  created_by_name?: string | null
+  created_at?: Date | string
+  updated_at?: Date | string
+  settles?: string | null
+  approved_by_name?: string | null
+  approved_at?: Date | string | null
+  branches?: Prisma.branchesCreateNestedOneWithoutFinance_loan_entriesInput
+  ledger_entries?: Prisma.ledger_entriesCreateNestedOneWithoutFinance_loan_entriesInput
+  users_finance_loan_entries_cancelled_byTousers?: Prisma.usersCreateNestedOneWithoutFinance_loan_entries_finance_loan_entries_cancelled_byTousersInput
+  finance_loan_clients: Prisma.finance_loan_clientsCreateNestedOneWithoutFinance_loan_entriesInput
+  users_finance_loan_entries_created_byTousers?: Prisma.usersCreateNestedOneWithoutFinance_loan_entries_finance_loan_entries_created_byTousersInput
+  ledger_heads: Prisma.ledger_headsCreateNestedOneWithoutFinance_loan_entriesInput
+}
+
+export type finance_loan_entriesUncheckedCreateWithoutUsers_finance_loan_entries_approved_byTousersInput = {
+  id?: string
+  voucher_no: string
+  seq?: bigint | number
+  client_id: string
+  entry_type: string
+  ledger_head_id: string
+  ledger_head_name: string
+  branch_id?: string | null
+  branch_name?: string | null
+  business_date: Date | string
+  amount: runtime.Decimal | runtime.DecimalJsLike | number | string
+  debit?: runtime.Decimal | runtime.DecimalJsLike | number | string
+  credit?: runtime.Decimal | runtime.DecimalJsLike | number | string
+  payment_method?: string | null
+  description: string
+  note?: string | null
+  status?: string
+  cancel_reason?: string | null
+  cancelled_by?: string | null
+  cancelled_by_name?: string | null
+  cancelled_at?: Date | string | null
+  request_id: string
+  created_by?: string | null
+  created_by_name?: string | null
+  created_at?: Date | string
+  updated_at?: Date | string
+  settles?: string | null
+  ledger_entry_id?: string | null
+  approved_by_name?: string | null
+  approved_at?: Date | string | null
+}
+
+export type finance_loan_entriesCreateOrConnectWithoutUsers_finance_loan_entries_approved_byTousersInput = {
+  where: Prisma.finance_loan_entriesWhereUniqueInput
+  create: Prisma.XOR<Prisma.finance_loan_entriesCreateWithoutUsers_finance_loan_entries_approved_byTousersInput, Prisma.finance_loan_entriesUncheckedCreateWithoutUsers_finance_loan_entries_approved_byTousersInput>
+}
+
+export type finance_loan_entriesCreateManyUsers_finance_loan_entries_approved_byTousersInputEnvelope = {
+  data: Prisma.finance_loan_entriesCreateManyUsers_finance_loan_entries_approved_byTousersInput | Prisma.finance_loan_entriesCreateManyUsers_finance_loan_entries_approved_byTousersInput[]
+  skipDuplicates?: boolean
+}
+
 export type finance_loan_entriesCreateWithoutUsers_finance_loan_entries_cancelled_byTousersInput = {
   id?: string
   voucher_no: string
@@ -1278,7 +1720,12 @@ export type finance_loan_entriesCreateWithoutUsers_finance_loan_entries_cancelle
   created_by_name?: string | null
   created_at?: Date | string
   updated_at?: Date | string
+  settles?: string | null
+  approved_by_name?: string | null
+  approved_at?: Date | string | null
+  users_finance_loan_entries_approved_byTousers?: Prisma.usersCreateNestedOneWithoutFinance_loan_entries_finance_loan_entries_approved_byTousersInput
   branches?: Prisma.branchesCreateNestedOneWithoutFinance_loan_entriesInput
+  ledger_entries?: Prisma.ledger_entriesCreateNestedOneWithoutFinance_loan_entriesInput
   finance_loan_clients: Prisma.finance_loan_clientsCreateNestedOneWithoutFinance_loan_entriesInput
   users_finance_loan_entries_created_byTousers?: Prisma.usersCreateNestedOneWithoutFinance_loan_entries_finance_loan_entries_created_byTousersInput
   ledger_heads: Prisma.ledger_headsCreateNestedOneWithoutFinance_loan_entriesInput
@@ -1310,6 +1757,11 @@ export type finance_loan_entriesUncheckedCreateWithoutUsers_finance_loan_entries
   created_by_name?: string | null
   created_at?: Date | string
   updated_at?: Date | string
+  settles?: string | null
+  ledger_entry_id?: string | null
+  approved_by?: string | null
+  approved_by_name?: string | null
+  approved_at?: Date | string | null
 }
 
 export type finance_loan_entriesCreateOrConnectWithoutUsers_finance_loan_entries_cancelled_byTousersInput = {
@@ -1344,7 +1796,12 @@ export type finance_loan_entriesCreateWithoutUsers_finance_loan_entries_created_
   created_by_name?: string | null
   created_at?: Date | string
   updated_at?: Date | string
+  settles?: string | null
+  approved_by_name?: string | null
+  approved_at?: Date | string | null
+  users_finance_loan_entries_approved_byTousers?: Prisma.usersCreateNestedOneWithoutFinance_loan_entries_finance_loan_entries_approved_byTousersInput
   branches?: Prisma.branchesCreateNestedOneWithoutFinance_loan_entriesInput
+  ledger_entries?: Prisma.ledger_entriesCreateNestedOneWithoutFinance_loan_entriesInput
   users_finance_loan_entries_cancelled_byTousers?: Prisma.usersCreateNestedOneWithoutFinance_loan_entries_finance_loan_entries_cancelled_byTousersInput
   finance_loan_clients: Prisma.finance_loan_clientsCreateNestedOneWithoutFinance_loan_entriesInput
   ledger_heads: Prisma.ledger_headsCreateNestedOneWithoutFinance_loan_entriesInput
@@ -1376,6 +1833,11 @@ export type finance_loan_entriesUncheckedCreateWithoutUsers_finance_loan_entries
   created_by_name?: string | null
   created_at?: Date | string
   updated_at?: Date | string
+  settles?: string | null
+  ledger_entry_id?: string | null
+  approved_by?: string | null
+  approved_by_name?: string | null
+  approved_at?: Date | string | null
 }
 
 export type finance_loan_entriesCreateOrConnectWithoutUsers_finance_loan_entries_created_byTousersInput = {
@@ -1386,6 +1848,22 @@ export type finance_loan_entriesCreateOrConnectWithoutUsers_finance_loan_entries
 export type finance_loan_entriesCreateManyUsers_finance_loan_entries_created_byTousersInputEnvelope = {
   data: Prisma.finance_loan_entriesCreateManyUsers_finance_loan_entries_created_byTousersInput | Prisma.finance_loan_entriesCreateManyUsers_finance_loan_entries_created_byTousersInput[]
   skipDuplicates?: boolean
+}
+
+export type finance_loan_entriesUpsertWithWhereUniqueWithoutUsers_finance_loan_entries_approved_byTousersInput = {
+  where: Prisma.finance_loan_entriesWhereUniqueInput
+  update: Prisma.XOR<Prisma.finance_loan_entriesUpdateWithoutUsers_finance_loan_entries_approved_byTousersInput, Prisma.finance_loan_entriesUncheckedUpdateWithoutUsers_finance_loan_entries_approved_byTousersInput>
+  create: Prisma.XOR<Prisma.finance_loan_entriesCreateWithoutUsers_finance_loan_entries_approved_byTousersInput, Prisma.finance_loan_entriesUncheckedCreateWithoutUsers_finance_loan_entries_approved_byTousersInput>
+}
+
+export type finance_loan_entriesUpdateWithWhereUniqueWithoutUsers_finance_loan_entries_approved_byTousersInput = {
+  where: Prisma.finance_loan_entriesWhereUniqueInput
+  data: Prisma.XOR<Prisma.finance_loan_entriesUpdateWithoutUsers_finance_loan_entries_approved_byTousersInput, Prisma.finance_loan_entriesUncheckedUpdateWithoutUsers_finance_loan_entries_approved_byTousersInput>
+}
+
+export type finance_loan_entriesUpdateManyWithWhereWithoutUsers_finance_loan_entries_approved_byTousersInput = {
+  where: Prisma.finance_loan_entriesScalarWhereInput
+  data: Prisma.XOR<Prisma.finance_loan_entriesUpdateManyMutationInput, Prisma.finance_loan_entriesUncheckedUpdateManyWithoutUsers_finance_loan_entries_approved_byTousersInput>
 }
 
 export type finance_loan_entriesUpsertWithWhereUniqueWithoutUsers_finance_loan_entries_cancelled_byTousersInput = {
@@ -1442,7 +1920,12 @@ export type finance_loan_entriesCreateWithoutFinance_loan_clientsInput = {
   created_by_name?: string | null
   created_at?: Date | string
   updated_at?: Date | string
+  settles?: string | null
+  approved_by_name?: string | null
+  approved_at?: Date | string | null
+  users_finance_loan_entries_approved_byTousers?: Prisma.usersCreateNestedOneWithoutFinance_loan_entries_finance_loan_entries_approved_byTousersInput
   branches?: Prisma.branchesCreateNestedOneWithoutFinance_loan_entriesInput
+  ledger_entries?: Prisma.ledger_entriesCreateNestedOneWithoutFinance_loan_entriesInput
   users_finance_loan_entries_cancelled_byTousers?: Prisma.usersCreateNestedOneWithoutFinance_loan_entries_finance_loan_entries_cancelled_byTousersInput
   users_finance_loan_entries_created_byTousers?: Prisma.usersCreateNestedOneWithoutFinance_loan_entries_finance_loan_entries_created_byTousersInput
   ledger_heads: Prisma.ledger_headsCreateNestedOneWithoutFinance_loan_entriesInput
@@ -1474,6 +1957,11 @@ export type finance_loan_entriesUncheckedCreateWithoutFinance_loan_clientsInput 
   created_by_name?: string | null
   created_at?: Date | string
   updated_at?: Date | string
+  settles?: string | null
+  ledger_entry_id?: string | null
+  approved_by?: string | null
+  approved_by_name?: string | null
+  approved_at?: Date | string | null
 }
 
 export type finance_loan_entriesCreateOrConnectWithoutFinance_loan_clientsInput = {
@@ -1528,6 +2016,11 @@ export type finance_loan_entriesCreateManyBranchesInput = {
   created_by_name?: string | null
   created_at?: Date | string
   updated_at?: Date | string
+  settles?: string | null
+  ledger_entry_id?: string | null
+  approved_by?: string | null
+  approved_by_name?: string | null
+  approved_at?: Date | string | null
 }
 
 export type finance_loan_entriesUpdateWithoutBranchesInput = {
@@ -1552,6 +2045,11 @@ export type finance_loan_entriesUpdateWithoutBranchesInput = {
   created_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   created_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updated_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  settles?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_at?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  users_finance_loan_entries_approved_byTousers?: Prisma.usersUpdateOneWithoutFinance_loan_entries_finance_loan_entries_approved_byTousersNestedInput
+  ledger_entries?: Prisma.ledger_entriesUpdateOneWithoutFinance_loan_entriesNestedInput
   users_finance_loan_entries_cancelled_byTousers?: Prisma.usersUpdateOneWithoutFinance_loan_entries_finance_loan_entries_cancelled_byTousersNestedInput
   finance_loan_clients?: Prisma.finance_loan_clientsUpdateOneRequiredWithoutFinance_loan_entriesNestedInput
   users_finance_loan_entries_created_byTousers?: Prisma.usersUpdateOneWithoutFinance_loan_entries_finance_loan_entries_created_byTousersNestedInput
@@ -1584,6 +2082,11 @@ export type finance_loan_entriesUncheckedUpdateWithoutBranchesInput = {
   created_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   created_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updated_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  settles?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ledger_entry_id?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_at?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
 }
 
 export type finance_loan_entriesUncheckedUpdateManyWithoutBranchesInput = {
@@ -1612,6 +2115,11 @@ export type finance_loan_entriesUncheckedUpdateManyWithoutBranchesInput = {
   created_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   created_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updated_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  settles?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ledger_entry_id?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_at?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
 }
 
 export type finance_loan_entriesCreateManyLedger_headsInput = {
@@ -1640,6 +2148,11 @@ export type finance_loan_entriesCreateManyLedger_headsInput = {
   created_by_name?: string | null
   created_at?: Date | string
   updated_at?: Date | string
+  settles?: string | null
+  ledger_entry_id?: string | null
+  approved_by?: string | null
+  approved_by_name?: string | null
+  approved_at?: Date | string | null
 }
 
 export type finance_loan_entriesUpdateWithoutLedger_headsInput = {
@@ -1664,7 +2177,12 @@ export type finance_loan_entriesUpdateWithoutLedger_headsInput = {
   created_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   created_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updated_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  settles?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_at?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  users_finance_loan_entries_approved_byTousers?: Prisma.usersUpdateOneWithoutFinance_loan_entries_finance_loan_entries_approved_byTousersNestedInput
   branches?: Prisma.branchesUpdateOneWithoutFinance_loan_entriesNestedInput
+  ledger_entries?: Prisma.ledger_entriesUpdateOneWithoutFinance_loan_entriesNestedInput
   users_finance_loan_entries_cancelled_byTousers?: Prisma.usersUpdateOneWithoutFinance_loan_entries_finance_loan_entries_cancelled_byTousersNestedInput
   finance_loan_clients?: Prisma.finance_loan_clientsUpdateOneRequiredWithoutFinance_loan_entriesNestedInput
   users_finance_loan_entries_created_byTousers?: Prisma.usersUpdateOneWithoutFinance_loan_entries_finance_loan_entries_created_byTousersNestedInput
@@ -1696,6 +2214,11 @@ export type finance_loan_entriesUncheckedUpdateWithoutLedger_headsInput = {
   created_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   created_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updated_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  settles?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ledger_entry_id?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_at?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
 }
 
 export type finance_loan_entriesUncheckedUpdateManyWithoutLedger_headsInput = {
@@ -1724,6 +2247,44 @@ export type finance_loan_entriesUncheckedUpdateManyWithoutLedger_headsInput = {
   created_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   created_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updated_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  settles?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ledger_entry_id?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_at?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+}
+
+export type finance_loan_entriesCreateManyUsers_finance_loan_entries_approved_byTousersInput = {
+  id?: string
+  voucher_no: string
+  seq?: bigint | number
+  client_id: string
+  entry_type: string
+  ledger_head_id: string
+  ledger_head_name: string
+  branch_id?: string | null
+  branch_name?: string | null
+  business_date: Date | string
+  amount: runtime.Decimal | runtime.DecimalJsLike | number | string
+  debit?: runtime.Decimal | runtime.DecimalJsLike | number | string
+  credit?: runtime.Decimal | runtime.DecimalJsLike | number | string
+  payment_method?: string | null
+  description: string
+  note?: string | null
+  status?: string
+  cancel_reason?: string | null
+  cancelled_by?: string | null
+  cancelled_by_name?: string | null
+  cancelled_at?: Date | string | null
+  request_id: string
+  created_by?: string | null
+  created_by_name?: string | null
+  created_at?: Date | string
+  updated_at?: Date | string
+  settles?: string | null
+  ledger_entry_id?: string | null
+  approved_by_name?: string | null
+  approved_at?: Date | string | null
 }
 
 export type finance_loan_entriesCreateManyUsers_finance_loan_entries_cancelled_byTousersInput = {
@@ -1752,6 +2313,11 @@ export type finance_loan_entriesCreateManyUsers_finance_loan_entries_cancelled_b
   created_by_name?: string | null
   created_at?: Date | string
   updated_at?: Date | string
+  settles?: string | null
+  ledger_entry_id?: string | null
+  approved_by?: string | null
+  approved_by_name?: string | null
+  approved_at?: Date | string | null
 }
 
 export type finance_loan_entriesCreateManyUsers_finance_loan_entries_created_byTousersInput = {
@@ -1780,6 +2346,110 @@ export type finance_loan_entriesCreateManyUsers_finance_loan_entries_created_byT
   created_by_name?: string | null
   created_at?: Date | string
   updated_at?: Date | string
+  settles?: string | null
+  ledger_entry_id?: string | null
+  approved_by?: string | null
+  approved_by_name?: string | null
+  approved_at?: Date | string | null
+}
+
+export type finance_loan_entriesUpdateWithoutUsers_finance_loan_entries_approved_byTousersInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  voucher_no?: Prisma.StringFieldUpdateOperationsInput | string
+  seq?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  entry_type?: Prisma.StringFieldUpdateOperationsInput | string
+  ledger_head_name?: Prisma.StringFieldUpdateOperationsInput | string
+  branch_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  business_date?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  amount?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
+  debit?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
+  credit?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
+  payment_method?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  description?: Prisma.StringFieldUpdateOperationsInput | string
+  note?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  status?: Prisma.StringFieldUpdateOperationsInput | string
+  cancel_reason?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  cancelled_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  cancelled_at?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  request_id?: Prisma.StringFieldUpdateOperationsInput | string
+  created_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  created_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updated_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  settles?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_at?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  branches?: Prisma.branchesUpdateOneWithoutFinance_loan_entriesNestedInput
+  ledger_entries?: Prisma.ledger_entriesUpdateOneWithoutFinance_loan_entriesNestedInput
+  users_finance_loan_entries_cancelled_byTousers?: Prisma.usersUpdateOneWithoutFinance_loan_entries_finance_loan_entries_cancelled_byTousersNestedInput
+  finance_loan_clients?: Prisma.finance_loan_clientsUpdateOneRequiredWithoutFinance_loan_entriesNestedInput
+  users_finance_loan_entries_created_byTousers?: Prisma.usersUpdateOneWithoutFinance_loan_entries_finance_loan_entries_created_byTousersNestedInput
+  ledger_heads?: Prisma.ledger_headsUpdateOneRequiredWithoutFinance_loan_entriesNestedInput
+}
+
+export type finance_loan_entriesUncheckedUpdateWithoutUsers_finance_loan_entries_approved_byTousersInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  voucher_no?: Prisma.StringFieldUpdateOperationsInput | string
+  seq?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  client_id?: Prisma.StringFieldUpdateOperationsInput | string
+  entry_type?: Prisma.StringFieldUpdateOperationsInput | string
+  ledger_head_id?: Prisma.StringFieldUpdateOperationsInput | string
+  ledger_head_name?: Prisma.StringFieldUpdateOperationsInput | string
+  branch_id?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  branch_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  business_date?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  amount?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
+  debit?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
+  credit?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
+  payment_method?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  description?: Prisma.StringFieldUpdateOperationsInput | string
+  note?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  status?: Prisma.StringFieldUpdateOperationsInput | string
+  cancel_reason?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  cancelled_by?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  cancelled_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  cancelled_at?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  request_id?: Prisma.StringFieldUpdateOperationsInput | string
+  created_by?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  created_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  created_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updated_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  settles?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ledger_entry_id?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_at?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+}
+
+export type finance_loan_entriesUncheckedUpdateManyWithoutUsers_finance_loan_entries_approved_byTousersInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  voucher_no?: Prisma.StringFieldUpdateOperationsInput | string
+  seq?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
+  client_id?: Prisma.StringFieldUpdateOperationsInput | string
+  entry_type?: Prisma.StringFieldUpdateOperationsInput | string
+  ledger_head_id?: Prisma.StringFieldUpdateOperationsInput | string
+  ledger_head_name?: Prisma.StringFieldUpdateOperationsInput | string
+  branch_id?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  branch_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  business_date?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  amount?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
+  debit?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
+  credit?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
+  payment_method?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  description?: Prisma.StringFieldUpdateOperationsInput | string
+  note?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  status?: Prisma.StringFieldUpdateOperationsInput | string
+  cancel_reason?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  cancelled_by?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  cancelled_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  cancelled_at?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  request_id?: Prisma.StringFieldUpdateOperationsInput | string
+  created_by?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  created_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  created_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updated_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  settles?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ledger_entry_id?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_at?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
 }
 
 export type finance_loan_entriesUpdateWithoutUsers_finance_loan_entries_cancelled_byTousersInput = {
@@ -1804,7 +2474,12 @@ export type finance_loan_entriesUpdateWithoutUsers_finance_loan_entries_cancelle
   created_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   created_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updated_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  settles?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_at?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  users_finance_loan_entries_approved_byTousers?: Prisma.usersUpdateOneWithoutFinance_loan_entries_finance_loan_entries_approved_byTousersNestedInput
   branches?: Prisma.branchesUpdateOneWithoutFinance_loan_entriesNestedInput
+  ledger_entries?: Prisma.ledger_entriesUpdateOneWithoutFinance_loan_entriesNestedInput
   finance_loan_clients?: Prisma.finance_loan_clientsUpdateOneRequiredWithoutFinance_loan_entriesNestedInput
   users_finance_loan_entries_created_byTousers?: Prisma.usersUpdateOneWithoutFinance_loan_entries_finance_loan_entries_created_byTousersNestedInput
   ledger_heads?: Prisma.ledger_headsUpdateOneRequiredWithoutFinance_loan_entriesNestedInput
@@ -1836,6 +2511,11 @@ export type finance_loan_entriesUncheckedUpdateWithoutUsers_finance_loan_entries
   created_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   created_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updated_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  settles?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ledger_entry_id?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_at?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
 }
 
 export type finance_loan_entriesUncheckedUpdateManyWithoutUsers_finance_loan_entries_cancelled_byTousersInput = {
@@ -1864,6 +2544,11 @@ export type finance_loan_entriesUncheckedUpdateManyWithoutUsers_finance_loan_ent
   created_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   created_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updated_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  settles?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ledger_entry_id?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_at?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
 }
 
 export type finance_loan_entriesUpdateWithoutUsers_finance_loan_entries_created_byTousersInput = {
@@ -1888,7 +2573,12 @@ export type finance_loan_entriesUpdateWithoutUsers_finance_loan_entries_created_
   created_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   created_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updated_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  settles?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_at?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  users_finance_loan_entries_approved_byTousers?: Prisma.usersUpdateOneWithoutFinance_loan_entries_finance_loan_entries_approved_byTousersNestedInput
   branches?: Prisma.branchesUpdateOneWithoutFinance_loan_entriesNestedInput
+  ledger_entries?: Prisma.ledger_entriesUpdateOneWithoutFinance_loan_entriesNestedInput
   users_finance_loan_entries_cancelled_byTousers?: Prisma.usersUpdateOneWithoutFinance_loan_entries_finance_loan_entries_cancelled_byTousersNestedInput
   finance_loan_clients?: Prisma.finance_loan_clientsUpdateOneRequiredWithoutFinance_loan_entriesNestedInput
   ledger_heads?: Prisma.ledger_headsUpdateOneRequiredWithoutFinance_loan_entriesNestedInput
@@ -1920,6 +2610,11 @@ export type finance_loan_entriesUncheckedUpdateWithoutUsers_finance_loan_entries
   created_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   created_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updated_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  settles?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ledger_entry_id?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_at?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
 }
 
 export type finance_loan_entriesUncheckedUpdateManyWithoutUsers_finance_loan_entries_created_byTousersInput = {
@@ -1948,6 +2643,11 @@ export type finance_loan_entriesUncheckedUpdateManyWithoutUsers_finance_loan_ent
   created_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   created_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updated_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  settles?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ledger_entry_id?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_at?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
 }
 
 export type finance_loan_entriesCreateManyFinance_loan_clientsInput = {
@@ -1976,6 +2676,11 @@ export type finance_loan_entriesCreateManyFinance_loan_clientsInput = {
   created_by_name?: string | null
   created_at?: Date | string
   updated_at?: Date | string
+  settles?: string | null
+  ledger_entry_id?: string | null
+  approved_by?: string | null
+  approved_by_name?: string | null
+  approved_at?: Date | string | null
 }
 
 export type finance_loan_entriesUpdateWithoutFinance_loan_clientsInput = {
@@ -2000,7 +2705,12 @@ export type finance_loan_entriesUpdateWithoutFinance_loan_clientsInput = {
   created_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   created_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updated_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  settles?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_at?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  users_finance_loan_entries_approved_byTousers?: Prisma.usersUpdateOneWithoutFinance_loan_entries_finance_loan_entries_approved_byTousersNestedInput
   branches?: Prisma.branchesUpdateOneWithoutFinance_loan_entriesNestedInput
+  ledger_entries?: Prisma.ledger_entriesUpdateOneWithoutFinance_loan_entriesNestedInput
   users_finance_loan_entries_cancelled_byTousers?: Prisma.usersUpdateOneWithoutFinance_loan_entries_finance_loan_entries_cancelled_byTousersNestedInput
   users_finance_loan_entries_created_byTousers?: Prisma.usersUpdateOneWithoutFinance_loan_entries_finance_loan_entries_created_byTousersNestedInput
   ledger_heads?: Prisma.ledger_headsUpdateOneRequiredWithoutFinance_loan_entriesNestedInput
@@ -2032,6 +2742,11 @@ export type finance_loan_entriesUncheckedUpdateWithoutFinance_loan_clientsInput 
   created_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   created_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updated_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  settles?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ledger_entry_id?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_at?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
 }
 
 export type finance_loan_entriesUncheckedUpdateManyWithoutFinance_loan_clientsInput = {
@@ -2060,6 +2775,11 @@ export type finance_loan_entriesUncheckedUpdateManyWithoutFinance_loan_clientsIn
   created_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   created_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updated_at?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  settles?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  ledger_entry_id?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_by_name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  approved_at?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
 }
 
 
@@ -2091,7 +2811,14 @@ export type finance_loan_entriesSelect<ExtArgs extends runtime.Types.Extensions.
   created_by_name?: boolean
   created_at?: boolean
   updated_at?: boolean
+  settles?: boolean
+  ledger_entry_id?: boolean
+  approved_by?: boolean
+  approved_by_name?: boolean
+  approved_at?: boolean
+  users_finance_loan_entries_approved_byTousers?: boolean | Prisma.finance_loan_entries$users_finance_loan_entries_approved_byTousersArgs<ExtArgs>
   branches?: boolean | Prisma.finance_loan_entries$branchesArgs<ExtArgs>
+  ledger_entries?: boolean | Prisma.finance_loan_entries$ledger_entriesArgs<ExtArgs>
   users_finance_loan_entries_cancelled_byTousers?: boolean | Prisma.finance_loan_entries$users_finance_loan_entries_cancelled_byTousersArgs<ExtArgs>
   finance_loan_clients?: boolean | Prisma.finance_loan_clientsDefaultArgs<ExtArgs>
   users_finance_loan_entries_created_byTousers?: boolean | Prisma.finance_loan_entries$users_finance_loan_entries_created_byTousersArgs<ExtArgs>
@@ -2125,7 +2852,14 @@ export type finance_loan_entriesSelectCreateManyAndReturn<ExtArgs extends runtim
   created_by_name?: boolean
   created_at?: boolean
   updated_at?: boolean
+  settles?: boolean
+  ledger_entry_id?: boolean
+  approved_by?: boolean
+  approved_by_name?: boolean
+  approved_at?: boolean
+  users_finance_loan_entries_approved_byTousers?: boolean | Prisma.finance_loan_entries$users_finance_loan_entries_approved_byTousersArgs<ExtArgs>
   branches?: boolean | Prisma.finance_loan_entries$branchesArgs<ExtArgs>
+  ledger_entries?: boolean | Prisma.finance_loan_entries$ledger_entriesArgs<ExtArgs>
   users_finance_loan_entries_cancelled_byTousers?: boolean | Prisma.finance_loan_entries$users_finance_loan_entries_cancelled_byTousersArgs<ExtArgs>
   finance_loan_clients?: boolean | Prisma.finance_loan_clientsDefaultArgs<ExtArgs>
   users_finance_loan_entries_created_byTousers?: boolean | Prisma.finance_loan_entries$users_finance_loan_entries_created_byTousersArgs<ExtArgs>
@@ -2159,7 +2893,14 @@ export type finance_loan_entriesSelectUpdateManyAndReturn<ExtArgs extends runtim
   created_by_name?: boolean
   created_at?: boolean
   updated_at?: boolean
+  settles?: boolean
+  ledger_entry_id?: boolean
+  approved_by?: boolean
+  approved_by_name?: boolean
+  approved_at?: boolean
+  users_finance_loan_entries_approved_byTousers?: boolean | Prisma.finance_loan_entries$users_finance_loan_entries_approved_byTousersArgs<ExtArgs>
   branches?: boolean | Prisma.finance_loan_entries$branchesArgs<ExtArgs>
+  ledger_entries?: boolean | Prisma.finance_loan_entries$ledger_entriesArgs<ExtArgs>
   users_finance_loan_entries_cancelled_byTousers?: boolean | Prisma.finance_loan_entries$users_finance_loan_entries_cancelled_byTousersArgs<ExtArgs>
   finance_loan_clients?: boolean | Prisma.finance_loan_clientsDefaultArgs<ExtArgs>
   users_finance_loan_entries_created_byTousers?: boolean | Prisma.finance_loan_entries$users_finance_loan_entries_created_byTousersArgs<ExtArgs>
@@ -2193,25 +2934,36 @@ export type finance_loan_entriesSelectScalar = {
   created_by_name?: boolean
   created_at?: boolean
   updated_at?: boolean
+  settles?: boolean
+  ledger_entry_id?: boolean
+  approved_by?: boolean
+  approved_by_name?: boolean
+  approved_at?: boolean
 }
 
-export type finance_loan_entriesOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "voucher_no" | "seq" | "client_id" | "entry_type" | "ledger_head_id" | "ledger_head_name" | "branch_id" | "branch_name" | "business_date" | "amount" | "debit" | "credit" | "payment_method" | "description" | "note" | "status" | "cancel_reason" | "cancelled_by" | "cancelled_by_name" | "cancelled_at" | "request_id" | "created_by" | "created_by_name" | "created_at" | "updated_at", ExtArgs["result"]["finance_loan_entries"]>
+export type finance_loan_entriesOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "voucher_no" | "seq" | "client_id" | "entry_type" | "ledger_head_id" | "ledger_head_name" | "branch_id" | "branch_name" | "business_date" | "amount" | "debit" | "credit" | "payment_method" | "description" | "note" | "status" | "cancel_reason" | "cancelled_by" | "cancelled_by_name" | "cancelled_at" | "request_id" | "created_by" | "created_by_name" | "created_at" | "updated_at" | "settles" | "ledger_entry_id" | "approved_by" | "approved_by_name" | "approved_at", ExtArgs["result"]["finance_loan_entries"]>
 export type finance_loan_entriesInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  users_finance_loan_entries_approved_byTousers?: boolean | Prisma.finance_loan_entries$users_finance_loan_entries_approved_byTousersArgs<ExtArgs>
   branches?: boolean | Prisma.finance_loan_entries$branchesArgs<ExtArgs>
+  ledger_entries?: boolean | Prisma.finance_loan_entries$ledger_entriesArgs<ExtArgs>
   users_finance_loan_entries_cancelled_byTousers?: boolean | Prisma.finance_loan_entries$users_finance_loan_entries_cancelled_byTousersArgs<ExtArgs>
   finance_loan_clients?: boolean | Prisma.finance_loan_clientsDefaultArgs<ExtArgs>
   users_finance_loan_entries_created_byTousers?: boolean | Prisma.finance_loan_entries$users_finance_loan_entries_created_byTousersArgs<ExtArgs>
   ledger_heads?: boolean | Prisma.ledger_headsDefaultArgs<ExtArgs>
 }
 export type finance_loan_entriesIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  users_finance_loan_entries_approved_byTousers?: boolean | Prisma.finance_loan_entries$users_finance_loan_entries_approved_byTousersArgs<ExtArgs>
   branches?: boolean | Prisma.finance_loan_entries$branchesArgs<ExtArgs>
+  ledger_entries?: boolean | Prisma.finance_loan_entries$ledger_entriesArgs<ExtArgs>
   users_finance_loan_entries_cancelled_byTousers?: boolean | Prisma.finance_loan_entries$users_finance_loan_entries_cancelled_byTousersArgs<ExtArgs>
   finance_loan_clients?: boolean | Prisma.finance_loan_clientsDefaultArgs<ExtArgs>
   users_finance_loan_entries_created_byTousers?: boolean | Prisma.finance_loan_entries$users_finance_loan_entries_created_byTousersArgs<ExtArgs>
   ledger_heads?: boolean | Prisma.ledger_headsDefaultArgs<ExtArgs>
 }
 export type finance_loan_entriesIncludeUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  users_finance_loan_entries_approved_byTousers?: boolean | Prisma.finance_loan_entries$users_finance_loan_entries_approved_byTousersArgs<ExtArgs>
   branches?: boolean | Prisma.finance_loan_entries$branchesArgs<ExtArgs>
+  ledger_entries?: boolean | Prisma.finance_loan_entries$ledger_entriesArgs<ExtArgs>
   users_finance_loan_entries_cancelled_byTousers?: boolean | Prisma.finance_loan_entries$users_finance_loan_entries_cancelled_byTousersArgs<ExtArgs>
   finance_loan_clients?: boolean | Prisma.finance_loan_clientsDefaultArgs<ExtArgs>
   users_finance_loan_entries_created_byTousers?: boolean | Prisma.finance_loan_entries$users_finance_loan_entries_created_byTousersArgs<ExtArgs>
@@ -2221,7 +2973,9 @@ export type finance_loan_entriesIncludeUpdateManyAndReturn<ExtArgs extends runti
 export type $finance_loan_entriesPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   name: "finance_loan_entries"
   objects: {
+    users_finance_loan_entries_approved_byTousers: Prisma.$usersPayload<ExtArgs> | null
     branches: Prisma.$branchesPayload<ExtArgs> | null
+    ledger_entries: Prisma.$ledger_entriesPayload<ExtArgs> | null
     users_finance_loan_entries_cancelled_byTousers: Prisma.$usersPayload<ExtArgs> | null
     finance_loan_clients: Prisma.$finance_loan_clientsPayload<ExtArgs>
     users_finance_loan_entries_created_byTousers: Prisma.$usersPayload<ExtArgs> | null
@@ -2254,6 +3008,11 @@ export type $finance_loan_entriesPayload<ExtArgs extends runtime.Types.Extension
     created_by_name: string | null
     created_at: Date
     updated_at: Date
+    settles: string | null
+    ledger_entry_id: string | null
+    approved_by: string | null
+    approved_by_name: string | null
+    approved_at: Date | null
   }, ExtArgs["result"]["finance_loan_entries"]>
   composites: {}
 }
@@ -2648,7 +3407,9 @@ readonly fields: finance_loan_entriesFieldRefs;
  */
 export interface Prisma__finance_loan_entriesClient<T, Null = never, ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs, GlobalOmitOptions = {}> extends Prisma.PrismaPromise<T> {
   readonly [Symbol.toStringTag]: "PrismaPromise"
+  users_finance_loan_entries_approved_byTousers<T extends Prisma.finance_loan_entries$users_finance_loan_entries_approved_byTousersArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.finance_loan_entries$users_finance_loan_entries_approved_byTousersArgs<ExtArgs>>): Prisma.Prisma__usersClient<runtime.Types.Result.GetResult<Prisma.$usersPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
   branches<T extends Prisma.finance_loan_entries$branchesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.finance_loan_entries$branchesArgs<ExtArgs>>): Prisma.Prisma__branchesClient<runtime.Types.Result.GetResult<Prisma.$branchesPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
+  ledger_entries<T extends Prisma.finance_loan_entries$ledger_entriesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.finance_loan_entries$ledger_entriesArgs<ExtArgs>>): Prisma.Prisma__ledger_entriesClient<runtime.Types.Result.GetResult<Prisma.$ledger_entriesPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
   users_finance_loan_entries_cancelled_byTousers<T extends Prisma.finance_loan_entries$users_finance_loan_entries_cancelled_byTousersArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.finance_loan_entries$users_finance_loan_entries_cancelled_byTousersArgs<ExtArgs>>): Prisma.Prisma__usersClient<runtime.Types.Result.GetResult<Prisma.$usersPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
   finance_loan_clients<T extends Prisma.finance_loan_clientsDefaultArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.finance_loan_clientsDefaultArgs<ExtArgs>>): Prisma.Prisma__finance_loan_clientsClient<runtime.Types.Result.GetResult<Prisma.$finance_loan_clientsPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
   users_finance_loan_entries_created_byTousers<T extends Prisma.finance_loan_entries$users_finance_loan_entries_created_byTousersArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.finance_loan_entries$users_finance_loan_entries_created_byTousersArgs<ExtArgs>>): Prisma.Prisma__usersClient<runtime.Types.Result.GetResult<Prisma.$usersPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
@@ -2708,6 +3469,11 @@ export interface finance_loan_entriesFieldRefs {
   readonly created_by_name: Prisma.FieldRef<"finance_loan_entries", 'String'>
   readonly created_at: Prisma.FieldRef<"finance_loan_entries", 'DateTime'>
   readonly updated_at: Prisma.FieldRef<"finance_loan_entries", 'DateTime'>
+  readonly settles: Prisma.FieldRef<"finance_loan_entries", 'String'>
+  readonly ledger_entry_id: Prisma.FieldRef<"finance_loan_entries", 'String'>
+  readonly approved_by: Prisma.FieldRef<"finance_loan_entries", 'String'>
+  readonly approved_by_name: Prisma.FieldRef<"finance_loan_entries", 'String'>
+  readonly approved_at: Prisma.FieldRef<"finance_loan_entries", 'DateTime'>
 }
     
 
@@ -3109,6 +3875,25 @@ export type finance_loan_entriesDeleteManyArgs<ExtArgs extends runtime.Types.Ext
 }
 
 /**
+ * finance_loan_entries.users_finance_loan_entries_approved_byTousers
+ */
+export type finance_loan_entries$users_finance_loan_entries_approved_byTousersArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the users
+   */
+  select?: Prisma.usersSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the users
+   */
+  omit?: Prisma.usersOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.usersInclude<ExtArgs> | null
+  where?: Prisma.usersWhereInput
+}
+
+/**
  * finance_loan_entries.branches
  */
 export type finance_loan_entries$branchesArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -3125,6 +3910,25 @@ export type finance_loan_entries$branchesArgs<ExtArgs extends runtime.Types.Exte
    */
   include?: Prisma.branchesInclude<ExtArgs> | null
   where?: Prisma.branchesWhereInput
+}
+
+/**
+ * finance_loan_entries.ledger_entries
+ */
+export type finance_loan_entries$ledger_entriesArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the ledger_entries
+   */
+  select?: Prisma.ledger_entriesSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the ledger_entries
+   */
+  omit?: Prisma.ledger_entriesOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.ledger_entriesInclude<ExtArgs> | null
+  where?: Prisma.ledger_entriesWhereInput
 }
 
 /**
