@@ -1203,6 +1203,12 @@ export const FINANCE_TICKET_REFERENCES = {
   // note — and deletable; an approved one's RV- receipt is reversed and
   // re-posted by the SQL rather than edited.
   cash_transfer:        { prefix: 'CT',  table: 'cash_transfers',           refColumn: 'transfer_no',  label: 'Cash Transfer' },
+  // Migration 20261217000001: a Refundable & Receivable Loans register entry
+  // (LN-). Amendable — amount, description, note — and deletable, where delete
+  // CANCELS it (the register's own rule: an entry is never removed, it is
+  // struck through and leaves every balance). Never in ledger_entries, so no
+  // voucher moves either way.
+  loan_entry:           { prefix: 'LN',  table: 'finance_loan_entries',     refColumn: 'voucher_no',   label: 'Loan Entry' },
 } as const;
 
 export type FinanceTicketReferenceType = keyof typeof FINANCE_TICKET_REFERENCES;
@@ -1226,6 +1232,7 @@ export const FINANCE_TICKET_REFERENCE_LABELS: Record<FinanceTicketReferenceType,
   branch_share_payment: 'Branch Share',
   order: 'Sale',
   cash_transfer: 'Cash Transfer',
+  loan_entry: 'Loan Entry',
 };
 
 /**
@@ -2033,6 +2040,17 @@ export const FINANCE_AMENDABLE_FIELDS: Record<FinanceTicketReferenceType, Financ
     { key: 'bankAmount', label: 'Bank', kind: 'money', movesLedger: true },
     { key: 'fuelCharges', label: 'Fuel Charges', kind: 'money', movesLedger: true },
     { key: 'note', label: 'Deposit note', kind: 'text', movesLedger: false },
+  ],
+  /**
+   * A loan register entry (migration 20261217000001). Debit or credit follows
+   * the amount on its fixed side; balances are computed on read, so nothing
+   * else needs restating. The client, type, head and date are not offered:
+   * a wrong one is a different entry — delete (cancel) it and post the right one.
+   */
+  loan_entry: [
+    { key: 'amount', label: 'Amount', kind: 'money', movesLedger: false },
+    { key: 'description', label: 'Description', kind: 'text', movesLedger: false },
+    { key: 'note', label: 'Note', kind: 'text', movesLedger: false },
   ],
 };
 
