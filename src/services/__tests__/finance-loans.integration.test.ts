@@ -439,7 +439,7 @@ describe('posting — the §18 client', () => {
     ok(await call('admin', 'PUT', `${LOANS}/clients/${aliTwin}/status`, { isActive: true }));
   });
 
-  test('cancel: adjust only, reason required; the row stays and leaves every total', async () => {
+  test('cancel: adjust only, reason required; the entry leaves the list and every total', async () => {
     const { entry: retry } = ok(await call('auditor', 'GET', `${LOANS}/ledger?from=2026-10-06&to=2026-10-06`)).entries
       .map((e: Json) => ({ entry: e }))[0];
     assert.equal((await call('accountant', 'POST', `${LOANS}/entries/${retry.id}/cancel`, { reason: 'test entry' })).status, 403);
@@ -450,7 +450,7 @@ describe('posting — the §18 client', () => {
     assert.equal((await call('admin', 'POST', `${LOANS}/entries/${retry.id}/cancel`, { reason: 'again' })).status, 409);
 
     const page = ok(await call('auditor', 'GET', `${LOANS}/ledger?from=2026-10-01&to=2026-10-31&clientId=${ali}`));
-    assert.equal(page.total, 6, 'the cancelled row is still listed');
+    assert.equal(page.total, 5, 'the cancelled row is not listed');
     assert.equal(page.closingBalance, 125000);
     assert.equal(page.entries.at(-1).balance, 125000, 'it carries the balance before it');
   });
@@ -641,5 +641,64 @@ describe('query-layer catalog', () => {
     for (const f of ['post_finance_loan_entry', 'cancel_finance_loan_entry', 'approve_finance_loan_payment', 'reject_finance_loan_payment', 'finance_loan_ledger', 'finance_loan_client_balances']) {
       assert.deepEqual(committed.functions[f], live.functions[f], `function ${f}`);
     }
+  });
+});
+
+describe('a cancelled entry is gone from the register', () => {
+  const D = '2026-08-10';
+  const window = `from=${D}&to=${D}`;
+  let client = '';
+  const ids: string[] = [];
+  const nos: string[] = [];
+  const ledger = async (extra = '') => ok(await call('auditor', 'GET', `${LOANS}/ledger?${window}&clientId=${client}${extra}`));
+  const shown = (page: Json) => page.entries.map((e: Json) => e.voucherNo);
+
+  before(async () => {
+    client = ok(await call('accountant', 'POST', `${LOANS}/clients`, { clientName: 'Query Client' }), 201).client.id;
+    for (const amount of [100, 200, 300, 400]) {
+      const { entry: e } = ok(await call('accountant', 'POST', `${LOANS}/entries`, entry({
+        clientId: client, entryType: 'refundable_loan', ledgerHeadId: HEAD['EXP-LOAN'], businessDate: D, amount, description: `Loan ${amount}`,
+      })), 201);
+      ids.push(e.id);
+      nos.push(e.voucherNo);
+    }
+    // 200 is deleted by the Admin through a query; 300 is cancelled on the loans page.
+    const del = (await db.query<{ r: Json }>(
+      `select soft_delete_finance_record(p_reference_type => 'loan_entry', p_reference_id => $1::uuid, p_reason => 'Wrong entry',
+         p_actor_id => $2::uuid, p_actor_name => 'admin@mb.test', p_query_id => null, p_query_no => 'FIN-QRY-2026-000202') as r`,
+      [ids[1], Object.values(ACTORS)[0]!.id])).rows[0]!.r;
+    assert.equal(del.deleted, true);
+    ok(await call('admin', 'POST', `${LOANS}/entries/${ids[2]}/cancel`, { reason: 'Entered twice' }));
+  });
+
+  test('deleted by a query or cancelled on the loans page: neither is listed; totals are unchanged', async () => {
+    const page = await ledger();
+    assert.deepEqual(shown(page), [nos[0], nos[3]]);
+    assert.equal(page.total, 2);
+    assert.equal(page.totalDebit, 500);
+    assert.equal(page.closingBalance, 500);
+    assert.equal(page.entries[1].balance, 500);
+  });
+
+  test('is not under the Cancelled filter or a search for its number; its id still reads it', async () => {
+    const cancelled = await ledger('&status=cancelled');
+    assert.deepEqual([shown(cancelled), cancelled.total], [[], 0]);
+    const found = await ledger(`&search=${nos[1]}`);
+    assert.deepEqual([shown(found), found.total], [[], 0]);
+    for (const i of [1, 2]) assert.equal(ok(await call('auditor', 'GET', `${LOANS}/entries/${ids[i]}`)).entry.status, 'cancelled');
+  });
+
+  test('pages have no gap or repeat where it was', async () => {
+    const first = await ledger('&limit=1&offset=0');
+    const second = await ledger('&limit=1&offset=1');
+    const third = await ledger('&limit=1&offset=2');
+    assert.deepEqual([shown(first), shown(second), shown(third)], [[nos[0]], [nos[3]], []]);
+    assert.deepEqual([first.total, second.total], [2, 2]);
+  });
+
+  test('the row is kept for the query and the audit trail', async () => {
+    const row = (await db.query<{ status: string; cancel_reason: string }>(
+      `select status, cancel_reason from finance_loan_entries where id = $1`, [ids[1]])).rows[0]!;
+    assert.deepEqual([row.status, row.cancel_reason], ['cancelled', 'Wrong entry (query FIN-QRY-2026-000202)']);
   });
 });

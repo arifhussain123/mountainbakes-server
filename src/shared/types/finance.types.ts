@@ -1209,8 +1209,8 @@ export const FINANCE_TICKET_REFERENCES = {
   cash_transfer:        { prefix: 'CT',  table: 'cash_transfers',           refColumn: 'transfer_no',  label: 'Cash Transfer' },
   // Migration 20261217000001: a Refundable & Receivable Loans register entry
   // (LN-). Amendable — amount, description, note — and deletable, where delete
-  // CANCELS it (the register's own rule: an entry is never removed, it is
-  // struck through and leaves every balance). An approved payment's PV-/RV-
+  // takes it out of every loan list, export and balance. The row itself is kept,
+  // stored as cancelled, for the query and the audit trail. An approved payment's PV-/RV-
   // moves with it either way; a loan has no voucher.
   loan_entry:           { prefix: 'LN',  table: 'finance_loan_entries',     refColumn: 'voucher_no',   label: 'Loan Entry' },
 } as const;

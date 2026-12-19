@@ -332,7 +332,7 @@ function toEntry(raw: Record<string, unknown>): LoanEntry {
 export type LoanLedgerQuery = Omit<LoanLedgerQueryInput, 'limit' | 'offset'> & { limit: number; offset: number };
 
 /** One page of the register, with the filtered set's opening, totals and closing balance. */
-async function readLoanLedger(q: LoanLedgerQuery): Promise<Record<string, unknown>> {
+async function readRawLoanLedger(q: LoanLedgerQuery): Promise<Record<string, unknown>> {
   const { data, error } = await db.rpc('finance_loan_ledger', {
     p_from: q.from,
     p_to: q.to,
@@ -348,6 +348,36 @@ async function readLoanLedger(q: LoanLedgerQuery): Promise<Record<string, unknow
   });
   if (error) throw asClientError(error);
   return (data ?? {}) as Record<string, unknown>;
+}
+
+/**
+ * One page of the register WITHOUT its cancelled entries. Cancelled — on the
+ * loans page, through a Help Desk query, or with its voucher — means gone from
+ * every list, count and export (owner, 2026-12-19). The row stays in the table
+ * for the query and the audit trail. A rejected payment is not cancelled and
+ * still shows.
+ *
+ * No figure changes: a cancelled row was never in a balance or a total, only in
+ * the rows and their count.
+ */
+async function readLoanLedger(q: LoanLedgerQuery): Promise<Record<string, unknown>> {
+  const out = await readRawLoanLedger(q);
+  if (q.status === 'cancelled') return { ...out, count: 0, rows: [] };
+  // Any other status leaves them out already.
+  if (q.status) return out;
+
+  const cancelled = num((await readRawLoanLedger({ ...q, status: 'cancelled', limit: 1, offset: 0 }))['count']);
+  if (cancelled === 0) return out;
+
+  // A page is counted in rows that are shown, so walk from the first one.
+  const WALK = 500;
+  const shown: Record<string, unknown>[] = [];
+  for (let offset = 0; shown.length < q.offset + q.limit; offset += WALK) {
+    const rows = ((await readRawLoanLedger({ ...q, limit: WALK, offset }))['rows'] ?? []) as Record<string, unknown>[];
+    shown.push(...rows.filter((r) => r['status'] !== 'cancelled'));
+    if (rows.length < WALK) break;
+  }
+  return { ...out, count: num(out['count']) - cancelled, rows: shown.slice(q.offset, q.offset + q.limit) };
 }
 
 /**
@@ -414,15 +444,24 @@ export async function getLoanLedgerAll(q: Omit<LoanLedgerQuery, 'limit' | 'offse
 /**
  * One entry, with its photo. Its running balance is read from the whole
  * register's ledger for that day, so it is the same figure the Loan Ledger shows.
+ *
+ * Read by its id, a cancelled entry is still found: cancelling answers with it,
+ * and the audit trail names it. Only the lists leave it out.
  */
 export async function getLoanEntry(id: string): Promise<LoanEntry> {
   const { data, error } = await db.from('finance_loan_entries').select('business_date').eq('id', id).maybeSingle();
   if (error) throw asClientError(error);
   if (!data) throw clientError('Loan entry not found', 404);
   const day = String((data as Record<string, unknown>)['business_date']);
-  const page = await getLoanLedgerAll({ from: day, to: day });
-  const entry = page.entries.find((e) => e.id === id);
-  if (!entry) throw clientError('Loan entry not found', 404);
+  const PAGE = 500;
+  let row: Record<string, unknown> | undefined;
+  for (let offset = 0; !row; offset += PAGE) {
+    const rows = ((await readRawLoanLedger({ from: day, to: day, limit: PAGE, offset }))['rows'] ?? []) as Record<string, unknown>[];
+    row = rows.find((r) => r['id'] === id);
+    if (rows.length < PAGE) break;
+  }
+  if (!row) throw clientError('Loan entry not found', 404);
+  const entry = toEntry(row);
   entry.attachments = (await listAttachmentsFor('finance_loan_entry', [id])).get(id) ?? [];
   return entry;
 }
