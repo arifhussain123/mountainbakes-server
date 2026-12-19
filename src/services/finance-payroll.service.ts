@@ -1280,9 +1280,13 @@ export async function rejectEmployeeAdvance(
  *
  * The update is CONDITIONAL — an advance is claimable only if it is posted, it
  * belongs to this employee, and it is either unclaimed or held by a payslip that
- * was rejected. Two payroll runs keyed at the same moment therefore cannot both
- * take the same advance: one update matches the row, the other does not, and the
- * caller sees the shortfall.
+ * no longer stands: one that was rejected, or deleted. Exactly the rule
+ * `withRecovery` offers advances by — if the two differ, the form offers an
+ * advance this refuses, and no amount of reopening the form clears it.
+ *
+ * Two payroll runs keyed at the same moment therefore cannot both take the same
+ * advance: one update matches the row, the other does not, and the caller sees
+ * the shortfall.
  *
  * Returns the ids actually claimed, which is always what the caller must check
  * against what it asked for.
@@ -1294,8 +1298,8 @@ async function claimAdvancesForSalary(
 ): Promise<string[]> {
   if (advanceIds.length === 0) return [];
 
-  // Which of the currently-held ones are held by a rejected payslip, and so are
-  // fair game. Resolved first because the filter below has to name them.
+  // Which of the currently-held ones are held by a rejected or deleted payslip,
+  // and so are fair game. Resolved first because the filter below has to name them.
   const { data: held, error: heldErr } = await withoutDeleted(
     db
       .from('employee_advances')
@@ -1311,16 +1315,21 @@ async function claimAdvancesForSalary(
   let releasable: string[] = [];
   if (heldBy.length > 0) {
     const { data: claimers, error: claimerErr } = await withoutDeleted(
-      db.from('salary_payments').select('id, status').in('id', heldBy).eq('status', 'rejected'),
+      db.from('salary_payments').select('id, status').in('id', heldBy).neq('status', 'rejected'),
     );
     if (claimerErr) throw claimerErr;
-    releasable = (claimers ?? []).map((r) => r['id'] as string);
+    // Everything but the payslips that still stand. A deleted one is missing
+    // from this read, which is what releases its hold.
+    const standing = new Set((claimers ?? []).map((r) => r['id'] as string));
+    releasable = heldBy.filter((id) => !standing.has(id));
   }
 
   let update = withoutDeleted(
     db
       .from('employee_advances')
-      .update({ recovered_by_salary_id: salaryId })
+      // `recovered_at` may still carry a deleted payslip's stamp; this one has
+      // recovered nothing until it posts.
+      .update({ recovered_by_salary_id: salaryId, recovered_at: null })
       .in('id', advanceIds)
       .eq('employee_id', employeeId)
       .in('status', ['posted', 'locked']),

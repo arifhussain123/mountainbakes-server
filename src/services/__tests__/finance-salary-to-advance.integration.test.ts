@@ -356,3 +356,73 @@ describe('Convert a payslip into an employee advance', () => {
     assert.equal(await scalar(`select count(*)::int as v from employee_advances where employee_id = $1`, [omar.id]), 1);
   });
 });
+
+describe('An advance held by a payslip that no longer stands can be recovered again', () => {
+  const summaryOf = async (id: string) =>
+    (await call('auditor', 'GET', `${PAYROLL}/employees/${id}/advance-summary`)).body.summary as Json;
+  const holder = (advanceId: string) =>
+    scalar<string | null>(`select recovered_by_salary_id as v from employee_advances where id = $1`, [advanceId]);
+  const tryPayslip = async (employeeId: string, salaryMonth: string, advanceId: string) =>
+    call('accountant', 'POST', `${PAYROLL}/salaries`, {
+      employeeId, salaryMonth, grossSalary: 17000, bonus: 0, deductions: 6000,
+      paymentMethod: 'cash', account: 'cash', recoverAdvanceIds: [advanceId],
+      attachmentIds: [await photo('accountant', 'salary_payment')],
+    });
+  /** The Help Desk's and Admin Support's delete: the payslip is stamped, its claim is left behind. */
+  const deletePayslip = async (id: string) => {
+    const { rows } = await db.query<{ r: Json }>(
+      `select soft_delete_finance_record('salary_payment', $1::uuid, 'Wrong entry', $2::uuid, 'admin@mb.test', null, 'Q-1') as r`,
+      [id, ACTORS['admin']!.id],
+    );
+    assert.equal(rows[0]!.r.deleted, true, JSON.stringify(rows[0]!.r));
+  };
+
+  test('held by a DELETED paid payslip: the form offers it and the new payslip takes it', async () => {
+    const rahim = await employee('Rahim Test');
+    const adv = await advance(rahim.id, `${PAST}-10-16`, 6000);
+    const old = await paid(rahim.id, ym(11), 17000, {
+      deductions: 6000, recoverAdvanceIds: [adv.id], paymentDate: `${PAST}-11-30`,
+    });
+    await deletePayslip(old.id);
+    assert.equal(await holder(adv.id), old.id, 'the delete leaves the claim behind');
+    assert.equal((await summaryOf(rahim.id)).outstanding, 6000, 'the form offers it');
+
+    const res = await tryPayslip(rahim.id, ym(11), adv.id);
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    assert.equal(res.body.salary.netSalary, 11000);
+    assert.equal(await holder(adv.id), res.body.salary.id);
+    // Not recovered until THIS payslip posts: the old payslip's stamp is gone.
+    assert.equal(await scalar(`select recovered_at as v from employee_advances where id = $1`, [adv.id]), null);
+
+    const approved = await call('manager', 'POST', `${PAYROLL}/salaries/${res.body.salary.id}/approve`, {});
+    assert.equal(approved.status, 200, JSON.stringify(approved.body));
+    assert.notEqual(await scalar(`select recovered_at as v from employee_advances where id = $1`, [adv.id]), null);
+    assert.equal((await summaryOf(rahim.id)).outstanding, 0);
+  });
+
+  test('held by a REJECTED payslip, then that payslip is deleted too', async () => {
+    const e = await employee('Rejected Then Deleted');
+    const adv = await advance(e.id, `${PAST}-10-16`, 6000);
+    const old = await payslip(e.id, ym(11), 17000, { deductions: 6000, recoverAdvanceIds: [adv.id] });
+    assert.equal((await call('manager', 'POST', `${PAYROLL}/salaries/${old.id}/reject`, { reason: 'Wrong month' })).status, 200);
+    await deletePayslip(old.id);
+    const res = await tryPayslip(e.id, ym(11), adv.id);
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+  });
+
+  test('held by a LIVE payslip, pending or paid: still refused, and nothing is left behind', async () => {
+    const e = await employee('Still Held');
+    const adv = await advance(e.id, `${PAST}-10-16`, 6000);
+    const live = await payslip(e.id, ym(11), 17000, { deductions: 6000, recoverAdvanceIds: [adv.id] });
+    for (const step of ['pending', 'paid']) {
+      if (step === 'paid') {
+        assert.equal((await call('manager', 'POST', `${PAYROLL}/salaries/${live.id}/approve`, {})).status, 200);
+      }
+      const res = await tryPayslip(e.id, ym(12), adv.id);
+      assert.equal(res.status, 409, step);
+      assert.match(res.body.error, /recovered by another payslip/);
+      assert.equal(await holder(adv.id), live.id, step);
+      assert.equal(await scalar(`select count(*)::int as v from salary_payments where employee_id = $1`, [e.id]), 1, step);
+    }
+  });
+});
