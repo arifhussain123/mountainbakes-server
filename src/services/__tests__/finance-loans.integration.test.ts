@@ -382,11 +382,15 @@ describe('posting — the §18 client', () => {
     assert.equal(page.totalDebit, 175000);
     assert.deepEqual([page.totalRefundable, page.totalReceivable], [125000, 50000], 'Total Loan Payment split by type');
     assert.equal(page.totalCredit, 50000);
+    assert.deepEqual([page.totalPaidRefundable, page.totalPaidReceivable], [30000, 20000], 'Loan Paid split by the loan it is against');
     assert.equal(page.closingBalance, 125000);
+    assert.deepEqual([page.closingRefundable, page.closingReceivable], [95000, 30000], 'Balance split: 125 000 − 30 000 and 50 000 − 20 000');
     assert.deepEqual(page.entries.map((e: Json) => e.balance), [100000, 150000, 120000, 100000, 125000]);
 
     const receivableOnly = ok(await call('auditor', 'GET', `${LOANS}/ledger?from=2026-10-01&to=2026-10-31&clientId=${ali}&entryType=receivable_loan`));
     assert.deepEqual([receivableOnly.totalDebit, receivableOnly.totalRefundable, receivableOnly.totalReceivable], [50000, 0, 50000]);
+    assert.deepEqual([receivableOnly.totalPaidRefundable, receivableOnly.totalPaidReceivable], [0, 0], 'a loan type has no payments');
+    assert.deepEqual([receivableOnly.closingRefundable, receivableOnly.closingReceivable], [0, 50000]);
     assert.equal(page.entries.at(-1).balance, page.closingBalance);
   });
 
@@ -395,6 +399,12 @@ describe('posting — the §18 client', () => {
     assert.equal(page.openingBalance, 150000);
     assert.equal(page.entries[0].balance, 120000);
     assert.equal(page.closingBalance, 125000);
+
+    // The refundable payment (03 Oct) is before From: in the opening and the Balance split, not in Loan Paid.
+    const after = ok(await call('auditor', 'GET', `${LOANS}/ledger?from=2026-10-04&to=2026-10-31&clientId=${ali}`));
+    assert.equal(after.openingBalance, 120000);
+    assert.deepEqual([after.totalCredit, after.totalPaidRefundable, after.totalPaidReceivable], [20000, 0, 20000]);
+    assert.deepEqual([after.closingRefundable, after.closingReceivable], [95000, 30000]);
   });
 
   test('search and filters narrow the set together', async () => {
@@ -402,6 +412,9 @@ describe('posting — the §18 client', () => {
     assert.deepEqual(byVoucher.entries.map((e: Json) => e.voucherNo), ['LN-000003']);
     const payments = ok(await call('auditor', 'GET', `${LOANS}/ledger?from=2026-10-01&to=2026-10-31&entryType=paid_payment`));
     assert.equal(payments.totalCredit, 50000);
+    assert.deepEqual([payments.totalPaidRefundable, payments.totalPaidReceivable], [30000, 20000]);
+    // Every client: the September receivable payment (9 000) is in the opening, so in the Balance split too.
+    assert.deepEqual([payments.closingBalance, payments.closingRefundable, payments.closingReceivable], [-59000, -30000, -29000]);
     const branch = ok(await call('auditor', 'GET', `${LOANS}/ledger?from=2026-10-01&to=2026-10-31&branchId=${GULBERG}`));
     assert.deepEqual(branch.entries.map((e: Json) => e.voucherNo), ['LN-000002']);
     const paged = ok(await call('auditor', 'GET', `${LOANS}/ledger?from=2026-10-01&to=2026-10-31&limit=2&offset=2`));

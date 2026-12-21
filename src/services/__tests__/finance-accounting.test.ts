@@ -538,7 +538,7 @@ describe('workbook', () => {
       }],
       ledger: {
         from: '2026-10-10', to: '2026-10-12', openingBalance: 0, totalDebit: 150000, totalRefundable: 100000, totalReceivable: 50000,
-        totalCredit: 30000, closingBalance: 125000, pendingCount: 0, pendingAmount: 0,
+        totalCredit: 30000, totalPaidRefundable: 30000, totalPaidReceivable: 0, closingBalance: 125000, closingRefundable: 100000, closingReceivable: 25000, pendingCount: 0, pendingAmount: 0,
         total: 3, limit: 3, offset: 0, entries,
       },
     };

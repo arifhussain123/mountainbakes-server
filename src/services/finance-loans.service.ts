@@ -384,16 +384,59 @@ async function readLoanLedger(q: LoanLedgerQuery): Promise<Record<string, unknow
  * Total Loan Payment split by type. Only the two loan types debit the
  * register, so Receivable = totalDebit − Refundable; with no type filter that
  * costs one more read of the same function, narrowed to Refundable Loan.
+ * `refundableClosing` is that narrowed read's closing balance: the Refundable
+ * Loans up to To (they are never credited).
  */
-async function loanDebitSplit(q: LoanLedgerQuery, totalDebit: number): Promise<{ totalRefundable: number; totalReceivable: number }> {
+async function loanDebitSplit(
+  q: LoanLedgerQuery,
+  totalDebit: number,
+  closingBalance: number,
+): Promise<{ totalRefundable: number; totalReceivable: number; refundableClosing: number }> {
   if (q.entryType) {
     return {
       totalRefundable: q.entryType === 'refundable_loan' ? totalDebit : 0,
       totalReceivable: q.entryType === 'receivable_loan' ? totalDebit : 0,
+      refundableClosing: q.entryType === 'refundable_loan' ? closingBalance : 0,
     };
   }
-  const refundable = num((await readLoanLedger({ ...q, entryType: 'refundable_loan', limit: 1, offset: 0 }))['totalDebit']);
-  return { totalRefundable: refundable, totalReceivable: Math.round((totalDebit - refundable) * 100) / 100 };
+  const out = await readRawLoanLedger({ ...q, entryType: 'refundable_loan', limit: 1, offset: 0 });
+  const refundable = num(out['totalDebit']);
+  return {
+    totalRefundable: refundable,
+    totalReceivable: round2(totalDebit - refundable),
+    refundableClosing: num(out['closingBalance']),
+  };
+}
+
+const round2 = (v: number) => Math.round(v * 100) / 100;
+
+/** Earlier than any business date: the start of "everything up to To". */
+const LEDGER_START = '1900-01-01';
+
+/**
+ * Payments against a Refundable Loan — the PVs. Only posted payments credit the
+ * register, and every payment carries the kind of loan it is against (DB check
+ * constraint), so the posted payment rows of the same filters are summed, up to
+ * To: `before` is what the opening balance holds, `inWindow` what Loan Paid
+ * holds. Payments against a Receivable Loan are the remainder in each figure.
+ */
+async function refundablePayments(q: LoanLedgerQuery): Promise<{ before: number; inWindow: number }> {
+  if (q.entryType && q.entryType !== 'paid_payment') return { before: 0, inWindow: 0 };
+  const WALK = 500;
+  let before = 0;
+  let inWindow = 0;
+  for (let offset = 0; ; offset += WALK) {
+    const out = await readRawLoanLedger({ ...q, from: LEDGER_START, entryType: 'paid_payment', status: 'posted', limit: WALK, offset });
+    const rows = (out['rows'] ?? []) as Record<string, unknown>[];
+    for (const r of rows) {
+      if (r['settles'] !== 'refundable_loan') continue;
+      if (String(r['businessDate']) < q.from) before += num(r['credit']);
+      else inWindow += num(r['credit']);
+    }
+    if (rows.length < WALK) break;
+  }
+  // Loan Paid follows the Status filter; the opening balance never does.
+  return { before: round2(before), inWindow: !q.status || q.status === 'posted' ? round2(inWindow) : 0 };
 }
 
 export async function getLoanLedger(
@@ -403,7 +446,22 @@ export async function getLoanLedger(
   if (q.from > q.to) throw clientError('From must not be after To', 400);
   const out = await readLoanLedger(q);
   const totalDebit = num(out['totalDebit']);
-  const split = opts.split === false ? { totalRefundable: 0, totalReceivable: 0 } : await loanDebitSplit(q, totalDebit);
+  const totalCredit = num(out['totalCredit']);
+  const closingBalance = num(out['closingBalance']);
+  // Loan Paid and Balance split by kind: Refundable + Receivable = the total, always.
+  let split = { totalRefundable: 0, totalReceivable: 0, totalPaidRefundable: 0, totalPaidReceivable: 0, closingRefundable: 0, closingReceivable: 0 };
+  if (opts.split !== false) {
+    const [debit, paid] = await Promise.all([loanDebitSplit(q, totalDebit, closingBalance), refundablePayments(q)]);
+    const closingRefundable = round2(debit.refundableClosing - paid.before - paid.inWindow);
+    split = {
+      totalRefundable: debit.totalRefundable,
+      totalReceivable: debit.totalReceivable,
+      totalPaidRefundable: paid.inWindow,
+      totalPaidReceivable: round2(totalCredit - paid.inWindow),
+      closingRefundable,
+      closingReceivable: round2(closingBalance - closingRefundable),
+    };
+  }
   const entries = ((out['rows'] ?? []) as Record<string, unknown>[]).map(toEntry);
 
   if (opts.photos !== false && entries.length) {
@@ -416,9 +474,9 @@ export async function getLoanLedger(
     to: q.to,
     openingBalance: num(out['openingBalance']),
     totalDebit,
+    totalCredit,
+    closingBalance,
     ...split,
-    totalCredit: num(out['totalCredit']),
-    closingBalance: num(out['closingBalance']),
     pendingCount: num(out['pendingCount']),
     pendingAmount: num(out['pendingAmount']),
     total: num(out['count']),

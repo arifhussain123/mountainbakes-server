@@ -146,8 +146,14 @@ export interface LoanLedgerPage {
   totalRefundable: number;
   totalReceivable: number;
   totalCredit: number;
+  /** totalCredit split by the kind of loan each payment is against: Refundable + Receivable = totalCredit. */
+  totalPaidRefundable: number;
+  totalPaidReceivable: number;
   /** openingBalance + totalDebit − totalCredit — the last row's balance. */
   closingBalance: number;
+  /** closingBalance split by kind: what is left on Refundable Loans + on Receivable Loans = closingBalance. */
+  closingRefundable: number;
+  closingReceivable: number;
   /** Payments in the window waiting for approval. In no figure above. */
   pendingCount: number;
   pendingAmount: number;
