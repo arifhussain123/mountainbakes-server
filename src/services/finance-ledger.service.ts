@@ -767,7 +767,10 @@ export interface FinanceDashboardQuery {
  * date on purpose: a document nobody approved in August is still waiting in
  * October, and a date filter is exactly how it gets lost.
  */
-export async function listPendingApprovals(range: { from?: string; to?: string } = {}): Promise<FinancePendingApproval[]> {
+export async function listPendingApprovals(
+  range: { from?: string; to?: string } = {},
+  opts: { everyKind?: boolean } = {},
+): Promise<FinancePendingApproval[]> {
   const pending = ['draft', 'pending_approval'];
   // Each document by its OWN business date (a salary by its payment date) —
   // the date its voucher will carry once approved. Undated: everything waiting.
@@ -777,18 +780,31 @@ export async function listPendingApprovals(range: { from?: string; to?: string }
     if (range.to) out = out.lte(column, range.to);
     return out;
   };
-  const ranged = Boolean(range.from || range.to);
+  // Branch income approvals: for a dated request, or when every kind is asked
+  // for (Pending Approvals) — see FinancePendingApprovalKind.
+  const withBranchIncome = Boolean(range.from || range.to) || opts.everyKind === true;
+  // Every row, page by page: a single read stops at the row cap (DB_MAX_ROWS).
+  const PAGE = 500;
+  type Paged = { order: (c: string) => { range: (a: number, b: number) => PromiseLike<{ data: unknown[] | null; error: unknown }> } };
+  const all = async (build: () => unknown): Promise<{ data: unknown[]; error: unknown }> => {
+    const out: unknown[] = [];
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await (build() as Paged).order('id').range(from, from + PAGE - 1);
+      if (error) return { data: out, error };
+      out.push(...(data ?? []));
+      if ((data ?? []).length < PAGE) return { data: out, error: null };
+    }
+  };
   const [txns, partners, salaries, advances, loanPayments, incomes] = await Promise.all([
-    withoutDeleted(dated(db.from('finance_transactions').select('id, txn_no, txn_type, ledger_head_name, description, amount, business_date, status, created_by_name').in('status', pending), 'business_date')),
-    withoutDeleted(dated(db.from('partner_expenses').select('id, expense_no, partner_name, description, amount, business_date, status, requested_by_name').in('status', pending), 'business_date')),
-    withoutDeleted(dated(db.from('salary_payments').select('id, salary_no, employee_name, salary_month, net_salary, payment_date, status, created_by_name').in('status', pending), 'payment_date')),
-    withoutDeleted(dated(db.from('employee_advances').select('id, advance_no, employee_name, total_amount, business_date, status, created_by_name').in('status', pending), 'business_date')),
+    all(() => withoutDeleted(dated(db.from('finance_transactions').select('id, txn_no, txn_type, ledger_head_name, description, amount, business_date, status, created_by_name').in('status', pending), 'business_date'))),
+    all(() => withoutDeleted(dated(db.from('partner_expenses').select('id, expense_no, partner_name, description, amount, business_date, status, requested_by_name').in('status', pending), 'business_date'))),
+    all(() => withoutDeleted(dated(db.from('salary_payments').select('id, salary_no, employee_name, salary_month, net_salary, payment_date, status, created_by_name').in('status', pending), 'payment_date'))),
+    all(() => withoutDeleted(dated(db.from('employee_advances').select('id, advance_no, employee_name, total_amount, business_date, status, created_by_name').in('status', pending), 'business_date'))),
     // A rejected or cancelled payment has its own status; the register has no deleted_at.
-    dated(db.from('finance_loan_entries').select('id, voucher_no, description, amount, business_date, status, created_by_name, client:finance_loan_clients(client_name)').eq('status', 'pending_approval'), 'business_date'),
-    // Branch income approvals: only for a dated request (see FinancePendingApprovalKind).
-    ranged
-      ? withoutDeleted(dated(db.from('finance_income_approvals').select('id, reference_no, branch_name, total_amount, business_date, status').in('status', ['pending_verification', 'pending_approval']), 'business_date'))
-      : Promise.resolve({ data: [], error: null }),
+    all(() => dated(db.from('finance_loan_entries').select('id, voucher_no, description, amount, business_date, status, created_by_name, client:finance_loan_clients(client_name)').eq('status', 'pending_approval'), 'business_date')),
+    withBranchIncome
+      ? all(() => withoutDeleted(dated(db.from('finance_income_approvals').select('id, reference_no, branch_name, total_amount, business_date, status').in('status', ['pending_verification', 'pending_approval']), 'business_date')))
+      : Promise.resolve({ data: [] as unknown[], error: null }),
   ]);
   for (const r of [txns, partners, salaries, advances, loanPayments, incomes]) {
     if (r.error) throw r.error;

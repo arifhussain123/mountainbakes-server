@@ -391,6 +391,10 @@ describe('Monthly Ledger Management', () => {
     // Undated (the Daily Ledger / mobile list): no branch_income kind.
     const all = ((await (await fetch(`${base}/api/finance/pending-approvals`, { headers: { Authorization: `Bearer ${TOKENS.auditor}` } })).json()) as Json).items;
     assert.ok(all.every((i: Json) => i.kind !== 'branch_income'));
+    // ?all=1 (Pending Approvals): every kind, whatever the date — branch income too.
+    const every = ((await (await fetch(`${base}/api/finance/pending-approvals?all=1`, { headers: { Authorization: `Bearer ${TOKENS.auditor}` } })).json()) as Json).items;
+    assert.ok(every.some((i: Json) => i.kind === 'branch_income' && i.date === `${JUNE}-21`));
+    assert.equal(every.length, all.length + every.filter((i: Json) => i.kind === 'branch_income').length);
   });
 
   test('Admin can soft-delete a pending branch income approval; the record stays, stamped', async () => {
