@@ -66,13 +66,16 @@ export type StoreSupplierNameInput = z.infer<typeof StoreSupplierNameSchema>;
 
 export const StoreReceiptLineSchema = z.object({
   itemId: uuid,
-  priceId: uuid,
+  /** A Price Control price; or none, with the package and its price typed. */
+  priceId: uuid.optional().nullable(),
+  packageName: optionalText(40),
+  packageQty: quantity.optional().nullable(),
   packages: z.number().int('Whole packages only').min(1, 'At least 1 package').max(100_000),
   overridePrice: money.optional().nullable(),
   overrideReason: optionalText(200),
   batchNo: optionalText(60),
   expiryDate: isoDate.optional().nullable(),
-});
+}).refine((l) => !!l.priceId || (!!l.packageName && !!l.packageQty), { message: 'Select the package delivered', path: ['priceId'] });
 
 export const StoreReceiptInputSchema = z.object({
   receiptDate: isoDate,

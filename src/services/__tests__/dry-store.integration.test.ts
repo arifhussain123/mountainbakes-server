@@ -263,6 +263,51 @@ describe('a price typed on a receipt stays on that receipt', () => {
   });
 });
 
+describe('any package can be received, priced or not', () => {
+  let rice: Json;
+  const line = (extra: Json) => ({ receiptDate: today, supplierName: 'Rice Mill', confirmDuplicate: true, lines: [{ itemId: rice.id, packages: 2, ...extra }] });
+
+  test('the Store receives an item with no price, typing what the package holds and costs', async () => {
+    rice = await ok('store', 'POST', '/items', item('RIC-001', 'Rice'));
+    const r = await ok('store', 'POST', '/receipts', line({ packageName: 'bag', packageQty: 25, overridePrice: 5000 }));
+    const l = r.lines[0];
+    assert.deepEqual([l.packageName, l.packageQty, l.receivedQty, l.pricePerPackage, l.unitCost, l.amount, l.priceId, l.listPrice],
+      ['Bag', 25, 50, 5000, 200, 10000, null, null]);
+    assert.equal(r.totalAmount, 10000);
+    assert.equal((await ok('store', 'GET', `/items/${rice.id}/history`)).item.availableQty, 50);
+    assert.deepEqual(await ok('admin', 'GET', `/prices?itemId=${rice.id}&history=true`), [], 'Price Control is not written');
+    const audit = await q(`select actor_role, detail from store_audit_events where action = 'price typed' and entity_id = $1`, [r.id]);
+    assert.equal(audit.length, 1);
+    assert.match(audit[0].detail, /Rice · Bag of 25.000 KG · Rs. 5000.00/);
+  });
+
+  test('a typed package that Price Control prices is received at that price', async () => {
+    const price = await ok('admin', 'POST', '/prices', { itemId: rice.id, packageName: 'Bag', packageQty: 50, price: 9000, effectiveFrom: today });
+    const r = await ok('store', 'POST', '/receipts', line({ packageName: 'Bag', packageQty: 50 }));
+    assert.deepEqual([r.lines[0].priceId, r.lines[0].pricePerPackage, r.lines[0].overrideReason], [price.id, 9000, null]);
+    const twice = await call('store', 'POST', '/receipts', { ...line({}), lines: [
+      { itemId: rice.id, priceId: price.id, packages: 1 }, { itemId: rice.id, packageName: 'Bag', packageQty: 50, packages: 1 }] });
+    assert.equal(twice.status, 400);
+    assert.match(JSON.stringify(twice.body), /appears twice/);
+  });
+
+  test('refuses a line it cannot cost, and leaves stock alone', async () => {
+    const before = await num('select available_qty from store_items where id = $1', [rice.id]);
+    const no = async (extra: Json, msg: RegExp) => {
+      const r = await call('store', 'POST', '/receipts', line(extra));
+      assert.equal(r.status, 400, JSON.stringify(r.body));
+      assert.match(JSON.stringify(r.body), msg);
+    };
+    await no({ packageName: 'Tin', packageQty: 5 }, /enter the price of one Tin/);
+    await no({ packageName: 'Sack', packageQty: 5, overridePrice: 10 }, /not in Store Settings/);
+    await no({ packageName: 'Tin', overridePrice: 10 }, /Select the package/);
+    await no({ overridePrice: 10 }, /Select the package/);
+    const eggs = await ok('store', 'POST', '/items', item('EGG-901', 'Egg Trays', { baseUnit: 'Piece' }));
+    await no({ itemId: eggs.id, packageName: 'Box', packageQty: 2.5, overridePrice: 10 }, /whole number/);
+    assert.equal(await num('select available_qty from store_items where id = $1', [rice.id]), before);
+  });
+});
+
 describe('a new supplier and pictures on a receipt', () => {
   const upload = async (as: string) => {
     const form = new FormData();
