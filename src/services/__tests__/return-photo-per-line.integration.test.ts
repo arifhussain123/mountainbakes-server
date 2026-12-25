@@ -573,7 +573,8 @@ describe('reading returns: each line shows its own photo', () => {
     });
     assert.equal(saved.status, 201, JSON.stringify(saved.body));
 
-    const res = await call('production', 'GET', '/api/production-returns?limit=200');
+    // The legacy rows have a fixed date, and the queue defaults to the last 30 days.
+    const res = await call('production', 'GET', '/api/production-returns?from=2026-10-01&limit=200');
     assert.equal(res.status, 200, JSON.stringify(res.body));
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const byId = new Map<string, any>(res.body.returns.map((r: any) => [r.id, r]));
