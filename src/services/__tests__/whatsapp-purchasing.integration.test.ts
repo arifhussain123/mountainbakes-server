@@ -10,6 +10,7 @@ import { PrismaPGlite } from 'pglite-prisma-adapter';
 import { setPrisma } from '../../db/prisma';
 import { usePglite } from '../../db/testing';
 import { PrismaClient } from '../../generated/prisma/client';
+import { businessDateStr } from '../../shared';
 import { signAccessToken } from '../auth/tokens';
 import { MockWhatsAppProvider } from '../whatsapp/mock.provider';
 import { setWhatsAppProvider } from '../whatsapp/provider';
@@ -38,6 +39,7 @@ const { pg_trgm } = require('@electric-sql/pglite/contrib/pg_trgm') as { pg_trgm
 const PRISMA = join(__dirname, '../../../prisma/migrations');
 const BASELINE = readFileSync(join(PRISMA, '0_baseline/migration.sql'), 'utf8');
 const MIGRATION = readFileSync(join(PRISMA, '20261020000002_whatsapp_purchasing/migration.sql'), 'utf8');
+const PAYMENT_DAY_MIGRATION = readFileSync(join(PRISMA, '20261226000002_payment_date_business_day/migration.sql'), 'utf8');
 
 const APP_SECRET = 'test-app-secret-for-signatures';
 const VERIFY_TOKEN = 'verify-token-for-the-handshake';
@@ -228,6 +230,7 @@ before(async () => {
   await db.exec(`insert into counters (id, count) values
     ('users', 0), ('finance_payment_voucher', 0), ('finance_receipt_voucher', 0) on conflict do nothing`);
   await db.exec(MIGRATION);
+  await db.exec(PAYMENT_DAY_MIGRATION);
 
   for (const a of Object.values(ACTORS)) {
     await db.query(`insert into users (id, email, display_name, role) values ($1, $2, $2, $3)`, [a.id, a.email, a.role]);
@@ -614,7 +617,7 @@ describe('payments and credit', () => {
     const { demand } = await billedDemand();
     const total = demand.totals.billTotal as number;
     const pay = (amount: number, extra: Record<string, unknown> = {}) =>
-      call('prod', 'POST', `/api/purchasing/demands/${demand.id}/payments`, { method: 'cash', amount, paidOn: new Date().toISOString().slice(0, 10), ...extra });
+      call('prod', 'POST', `/api/purchasing/demands/${demand.id}/payments`, { method: 'cash', amount, paidOn: businessDateStr(), ...extra });
 
     const first = await pay(1000, { clientRequestId: `pay-${demand.id}-1` });
     assert.equal(first.status, 201, JSON.stringify(first.body));
@@ -672,7 +675,7 @@ describe('payments and credit', () => {
     assert.equal(dec.body.status, 'active');
     assert.equal((await bal()).creditOutstanding, total);
 
-    const repay = await call('prod', 'POST', `/api/purchasing/demands/${demand.id}/payments`, { method: 'cash', amount: total, paidOn: new Date().toISOString().slice(0, 10), creditId: req.body.id });
+    const repay = await call('prod', 'POST', `/api/purchasing/demands/${demand.id}/payments`, { method: 'cash', amount: total, paidOn: businessDateStr(), creditId: req.body.id });
     assert.equal(repay.status, 201, JSON.stringify(repay.body));
     await call('fin', 'POST', `/api/finance/supplier-payments/${repay.body.id}/approve`, {});
     const after = await bal();
@@ -847,7 +850,7 @@ describe('outbox', () => {
 // ── Review findings (2026-10-20) ─────────────────────────────────────────────
 
 describe('settling a bill: credit and payments together', () => {
-  const today = () => new Date().toISOString().slice(0, 10);
+  const today = () => businessDateStr();
 
   test('credit and direct payments together may not exceed the bill, whichever comes first', async () => {
     const { demand } = await billedDemand();
@@ -887,6 +890,15 @@ describe('settling a bill: credit and payments together', () => {
     const pay = (paidOn: string) => call('prod', 'POST', `/api/purchasing/demands/${demand.id}/payments`, { method: 'cash', amount: 1, paidOn });
     assert.equal((await pay('2099-01-01')).status, 400);
     assert.equal((await pay('2001-01-01')).status, 400);
+  });
+
+  test('a demand raised after midnight is paid on its business day, the evening before', async () => {
+    const { demand } = await billedDemand();
+    await db.query(`update purchase_demands set created_at = '2026-10-15 00:30+05' where id = $1`, [demand.id]);
+    const pay = (paidOn: string) => call('prod', 'POST', `/api/purchasing/demands/${demand.id}/payments`, { method: 'cash', amount: 1, paidOn });
+    assert.equal((await pay('2026-10-13')).status, 400);
+    const ok = await pay('2026-10-14');
+    assert.equal(ok.status, 201, JSON.stringify(ok.body));
   });
 
   test('a request id from another demand is refused, not answered with that demand\'s record', async () => {
@@ -1014,7 +1026,7 @@ describe('end to end', () => {
     assert.equal(rc.body.status, 'received');
 
     // 10. Paid in cash; Finance approves.
-    const pay = await call('prod2', 'POST', `/api/purchasing/demands/${demand.id}/payments`, { method: 'cash', amount: 6620, paidOn: new Date().toISOString().slice(0, 10) });
+    const pay = await call('prod2', 'POST', `/api/purchasing/demands/${demand.id}/payments`, { method: 'cash', amount: 6620, paidOn: businessDateStr() });
     await call('fin', 'POST', `/api/finance/supplier-payments/${pay.body.id}/approve`, {});
 
     // 11. Reconcile.
