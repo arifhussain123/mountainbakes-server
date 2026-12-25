@@ -9,6 +9,7 @@
 // not DMD-, which is the branch→Production demand), ISS-000001 (issue),
 // ADJ-000001 (adjustment), SQ-000001 (query).
 
+import type { Attachment } from './attachment.types';
 import type { UserRole } from './user.types';
 
 export const STORE_DEMAND_STATUSES = ['pending_review', 'ready_to_issue', 'issued', 'received', 'rejected', 'cancelled'] as const;
@@ -345,6 +346,7 @@ export function storeCan(role: string | null | undefined, action: StoreAction, f
       switch (action) {
         case 'view':
         case 'receive':
+        case 'receive.override': // the price paid, on that receipt only
         case 'demand.review':
         case 'queries.raise':
         case 'reports':
@@ -502,6 +504,8 @@ export interface StoreReceipt {
   receivedByName: string | null;
   createdAt: string;
   lines: StoreBatch[];
+  /** Pictures taken on receiving. */
+  attachments?: Attachment[];
 }
 
 export interface StoreStockRow {

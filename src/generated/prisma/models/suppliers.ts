@@ -249,7 +249,7 @@ export type SuppliersGroupByOutputType = {
   supplier_code: string
   name: string
   contact_person: string | null
-  whatsapp_number: string
+  whatsapp_number: string | null
   phone: string | null
   category: string | null
   address: string | null
@@ -294,7 +294,7 @@ export type suppliersWhereInput = {
   supplier_code?: Prisma.StringFilter<"suppliers"> | string
   name?: Prisma.StringFilter<"suppliers"> | string
   contact_person?: Prisma.StringNullableFilter<"suppliers"> | string | null
-  whatsapp_number?: Prisma.StringFilter<"suppliers"> | string
+  whatsapp_number?: Prisma.StringNullableFilter<"suppliers"> | string | null
   phone?: Prisma.StringNullableFilter<"suppliers"> | string | null
   category?: Prisma.StringNullableFilter<"suppliers"> | string | null
   address?: Prisma.StringNullableFilter<"suppliers"> | string | null
@@ -325,7 +325,7 @@ export type suppliersOrderByWithRelationInput = {
   supplier_code?: Prisma.SortOrder
   name?: Prisma.SortOrder
   contact_person?: Prisma.SortOrderInput | Prisma.SortOrder
-  whatsapp_number?: Prisma.SortOrder
+  whatsapp_number?: Prisma.SortOrderInput | Prisma.SortOrder
   phone?: Prisma.SortOrderInput | Prisma.SortOrder
   category?: Prisma.SortOrderInput | Prisma.SortOrder
   address?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -390,7 +390,7 @@ export type suppliersOrderByWithAggregationInput = {
   supplier_code?: Prisma.SortOrder
   name?: Prisma.SortOrder
   contact_person?: Prisma.SortOrderInput | Prisma.SortOrder
-  whatsapp_number?: Prisma.SortOrder
+  whatsapp_number?: Prisma.SortOrderInput | Prisma.SortOrder
   phone?: Prisma.SortOrderInput | Prisma.SortOrder
   category?: Prisma.SortOrderInput | Prisma.SortOrder
   address?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -420,7 +420,7 @@ export type suppliersScalarWhereWithAggregatesInput = {
   supplier_code?: Prisma.StringWithAggregatesFilter<"suppliers"> | string
   name?: Prisma.StringWithAggregatesFilter<"suppliers"> | string
   contact_person?: Prisma.StringNullableWithAggregatesFilter<"suppliers"> | string | null
-  whatsapp_number?: Prisma.StringWithAggregatesFilter<"suppliers"> | string
+  whatsapp_number?: Prisma.StringNullableWithAggregatesFilter<"suppliers"> | string | null
   phone?: Prisma.StringNullableWithAggregatesFilter<"suppliers"> | string | null
   category?: Prisma.StringNullableWithAggregatesFilter<"suppliers"> | string | null
   address?: Prisma.StringNullableWithAggregatesFilter<"suppliers"> | string | null
@@ -444,7 +444,7 @@ export type suppliersCreateInput = {
   supplier_code?: string
   name: string
   contact_person?: string | null
-  whatsapp_number: string
+  whatsapp_number?: string | null
   phone?: string | null
   category?: string | null
   address?: string | null
@@ -473,7 +473,7 @@ export type suppliersUncheckedCreateInput = {
   supplier_code?: string
   name: string
   contact_person?: string | null
-  whatsapp_number: string
+  whatsapp_number?: string | null
   phone?: string | null
   category?: string | null
   address?: string | null
@@ -502,7 +502,7 @@ export type suppliersUpdateInput = {
   supplier_code?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   contact_person?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  whatsapp_number?: Prisma.StringFieldUpdateOperationsInput | string
+  whatsapp_number?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   category?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   address?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -531,7 +531,7 @@ export type suppliersUncheckedUpdateInput = {
   supplier_code?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   contact_person?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  whatsapp_number?: Prisma.StringFieldUpdateOperationsInput | string
+  whatsapp_number?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   category?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   address?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -560,7 +560,7 @@ export type suppliersCreateManyInput = {
   supplier_code?: string
   name: string
   contact_person?: string | null
-  whatsapp_number: string
+  whatsapp_number?: string | null
   phone?: string | null
   category?: string | null
   address?: string | null
@@ -584,7 +584,7 @@ export type suppliersUpdateManyMutationInput = {
   supplier_code?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   contact_person?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  whatsapp_number?: Prisma.StringFieldUpdateOperationsInput | string
+  whatsapp_number?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   category?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   address?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -606,7 +606,7 @@ export type suppliersUncheckedUpdateManyInput = {
   supplier_code?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   contact_person?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  whatsapp_number?: Prisma.StringFieldUpdateOperationsInput | string
+  whatsapp_number?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   category?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   address?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -880,7 +880,7 @@ export type suppliersCreateWithoutUsers_suppliers_created_byTousersInput = {
   supplier_code?: string
   name: string
   contact_person?: string | null
-  whatsapp_number: string
+  whatsapp_number?: string | null
   phone?: string | null
   category?: string | null
   address?: string | null
@@ -908,7 +908,7 @@ export type suppliersUncheckedCreateWithoutUsers_suppliers_created_byTousersInpu
   supplier_code?: string
   name: string
   contact_person?: string | null
-  whatsapp_number: string
+  whatsapp_number?: string | null
   phone?: string | null
   category?: string | null
   address?: string | null
@@ -946,7 +946,7 @@ export type suppliersCreateWithoutUsers_suppliers_deleted_byTousersInput = {
   supplier_code?: string
   name: string
   contact_person?: string | null
-  whatsapp_number: string
+  whatsapp_number?: string | null
   phone?: string | null
   category?: string | null
   address?: string | null
@@ -974,7 +974,7 @@ export type suppliersUncheckedCreateWithoutUsers_suppliers_deleted_byTousersInpu
   supplier_code?: string
   name: string
   contact_person?: string | null
-  whatsapp_number: string
+  whatsapp_number?: string | null
   phone?: string | null
   category?: string | null
   address?: string | null
@@ -1031,7 +1031,7 @@ export type suppliersScalarWhereInput = {
   supplier_code?: Prisma.StringFilter<"suppliers"> | string
   name?: Prisma.StringFilter<"suppliers"> | string
   contact_person?: Prisma.StringNullableFilter<"suppliers"> | string | null
-  whatsapp_number?: Prisma.StringFilter<"suppliers"> | string
+  whatsapp_number?: Prisma.StringNullableFilter<"suppliers"> | string | null
   phone?: Prisma.StringNullableFilter<"suppliers"> | string | null
   category?: Prisma.StringNullableFilter<"suppliers"> | string | null
   address?: Prisma.StringNullableFilter<"suppliers"> | string | null
@@ -1071,7 +1071,7 @@ export type suppliersCreateWithoutPurchase_demandsInput = {
   supplier_code?: string
   name: string
   contact_person?: string | null
-  whatsapp_number: string
+  whatsapp_number?: string | null
   phone?: string | null
   category?: string | null
   address?: string | null
@@ -1099,7 +1099,7 @@ export type suppliersUncheckedCreateWithoutPurchase_demandsInput = {
   supplier_code?: string
   name: string
   contact_person?: string | null
-  whatsapp_number: string
+  whatsapp_number?: string | null
   phone?: string | null
   category?: string | null
   address?: string | null
@@ -1143,7 +1143,7 @@ export type suppliersUpdateWithoutPurchase_demandsInput = {
   supplier_code?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   contact_person?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  whatsapp_number?: Prisma.StringFieldUpdateOperationsInput | string
+  whatsapp_number?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   category?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   address?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1171,7 +1171,7 @@ export type suppliersUncheckedUpdateWithoutPurchase_demandsInput = {
   supplier_code?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   contact_person?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  whatsapp_number?: Prisma.StringFieldUpdateOperationsInput | string
+  whatsapp_number?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   category?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   address?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1199,7 +1199,7 @@ export type suppliersCreateWithoutSupplier_creditsInput = {
   supplier_code?: string
   name: string
   contact_person?: string | null
-  whatsapp_number: string
+  whatsapp_number?: string | null
   phone?: string | null
   category?: string | null
   address?: string | null
@@ -1227,7 +1227,7 @@ export type suppliersUncheckedCreateWithoutSupplier_creditsInput = {
   supplier_code?: string
   name: string
   contact_person?: string | null
-  whatsapp_number: string
+  whatsapp_number?: string | null
   phone?: string | null
   category?: string | null
   address?: string | null
@@ -1271,7 +1271,7 @@ export type suppliersUpdateWithoutSupplier_creditsInput = {
   supplier_code?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   contact_person?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  whatsapp_number?: Prisma.StringFieldUpdateOperationsInput | string
+  whatsapp_number?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   category?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   address?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1299,7 +1299,7 @@ export type suppliersUncheckedUpdateWithoutSupplier_creditsInput = {
   supplier_code?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   contact_person?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  whatsapp_number?: Prisma.StringFieldUpdateOperationsInput | string
+  whatsapp_number?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   category?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   address?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1327,7 +1327,7 @@ export type suppliersCreateWithoutSupplier_paymentsInput = {
   supplier_code?: string
   name: string
   contact_person?: string | null
-  whatsapp_number: string
+  whatsapp_number?: string | null
   phone?: string | null
   category?: string | null
   address?: string | null
@@ -1355,7 +1355,7 @@ export type suppliersUncheckedCreateWithoutSupplier_paymentsInput = {
   supplier_code?: string
   name: string
   contact_person?: string | null
-  whatsapp_number: string
+  whatsapp_number?: string | null
   phone?: string | null
   category?: string | null
   address?: string | null
@@ -1399,7 +1399,7 @@ export type suppliersUpdateWithoutSupplier_paymentsInput = {
   supplier_code?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   contact_person?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  whatsapp_number?: Prisma.StringFieldUpdateOperationsInput | string
+  whatsapp_number?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   category?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   address?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1427,7 +1427,7 @@ export type suppliersUncheckedUpdateWithoutSupplier_paymentsInput = {
   supplier_code?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   contact_person?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  whatsapp_number?: Prisma.StringFieldUpdateOperationsInput | string
+  whatsapp_number?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   category?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   address?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1455,7 +1455,7 @@ export type suppliersCreateWithoutWhatsapp_conversationsInput = {
   supplier_code?: string
   name: string
   contact_person?: string | null
-  whatsapp_number: string
+  whatsapp_number?: string | null
   phone?: string | null
   category?: string | null
   address?: string | null
@@ -1483,7 +1483,7 @@ export type suppliersUncheckedCreateWithoutWhatsapp_conversationsInput = {
   supplier_code?: string
   name: string
   contact_person?: string | null
-  whatsapp_number: string
+  whatsapp_number?: string | null
   phone?: string | null
   category?: string | null
   address?: string | null
@@ -1527,7 +1527,7 @@ export type suppliersUpdateWithoutWhatsapp_conversationsInput = {
   supplier_code?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   contact_person?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  whatsapp_number?: Prisma.StringFieldUpdateOperationsInput | string
+  whatsapp_number?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   category?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   address?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1555,7 +1555,7 @@ export type suppliersUncheckedUpdateWithoutWhatsapp_conversationsInput = {
   supplier_code?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   contact_person?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  whatsapp_number?: Prisma.StringFieldUpdateOperationsInput | string
+  whatsapp_number?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   category?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   address?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1583,7 +1583,7 @@ export type suppliersCreateWithoutWhatsapp_messagesInput = {
   supplier_code?: string
   name: string
   contact_person?: string | null
-  whatsapp_number: string
+  whatsapp_number?: string | null
   phone?: string | null
   category?: string | null
   address?: string | null
@@ -1611,7 +1611,7 @@ export type suppliersUncheckedCreateWithoutWhatsapp_messagesInput = {
   supplier_code?: string
   name: string
   contact_person?: string | null
-  whatsapp_number: string
+  whatsapp_number?: string | null
   phone?: string | null
   category?: string | null
   address?: string | null
@@ -1655,7 +1655,7 @@ export type suppliersUpdateWithoutWhatsapp_messagesInput = {
   supplier_code?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   contact_person?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  whatsapp_number?: Prisma.StringFieldUpdateOperationsInput | string
+  whatsapp_number?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   category?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   address?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1683,7 +1683,7 @@ export type suppliersUncheckedUpdateWithoutWhatsapp_messagesInput = {
   supplier_code?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   contact_person?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  whatsapp_number?: Prisma.StringFieldUpdateOperationsInput | string
+  whatsapp_number?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   category?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   address?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1711,7 +1711,7 @@ export type suppliersCreateManyUsers_suppliers_created_byTousersInput = {
   supplier_code?: string
   name: string
   contact_person?: string | null
-  whatsapp_number: string
+  whatsapp_number?: string | null
   phone?: string | null
   category?: string | null
   address?: string | null
@@ -1734,7 +1734,7 @@ export type suppliersCreateManyUsers_suppliers_deleted_byTousersInput = {
   supplier_code?: string
   name: string
   contact_person?: string | null
-  whatsapp_number: string
+  whatsapp_number?: string | null
   phone?: string | null
   category?: string | null
   address?: string | null
@@ -1757,7 +1757,7 @@ export type suppliersUpdateWithoutUsers_suppliers_created_byTousersInput = {
   supplier_code?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   contact_person?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  whatsapp_number?: Prisma.StringFieldUpdateOperationsInput | string
+  whatsapp_number?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   category?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   address?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1785,7 +1785,7 @@ export type suppliersUncheckedUpdateWithoutUsers_suppliers_created_byTousersInpu
   supplier_code?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   contact_person?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  whatsapp_number?: Prisma.StringFieldUpdateOperationsInput | string
+  whatsapp_number?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   category?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   address?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1813,7 +1813,7 @@ export type suppliersUncheckedUpdateManyWithoutUsers_suppliers_created_byTousers
   supplier_code?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   contact_person?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  whatsapp_number?: Prisma.StringFieldUpdateOperationsInput | string
+  whatsapp_number?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   category?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   address?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1836,7 +1836,7 @@ export type suppliersUpdateWithoutUsers_suppliers_deleted_byTousersInput = {
   supplier_code?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   contact_person?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  whatsapp_number?: Prisma.StringFieldUpdateOperationsInput | string
+  whatsapp_number?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   category?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   address?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1864,7 +1864,7 @@ export type suppliersUncheckedUpdateWithoutUsers_suppliers_deleted_byTousersInpu
   supplier_code?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   contact_person?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  whatsapp_number?: Prisma.StringFieldUpdateOperationsInput | string
+  whatsapp_number?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   category?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   address?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1892,7 +1892,7 @@ export type suppliersUncheckedUpdateManyWithoutUsers_suppliers_deleted_byTousers
   supplier_code?: Prisma.StringFieldUpdateOperationsInput | string
   name?: Prisma.StringFieldUpdateOperationsInput | string
   contact_person?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  whatsapp_number?: Prisma.StringFieldUpdateOperationsInput | string
+  whatsapp_number?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   phone?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   category?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   address?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -2121,7 +2121,7 @@ export type $suppliersPayload<ExtArgs extends runtime.Types.Extensions.InternalA
     supplier_code: string
     name: string
     contact_person: string | null
-    whatsapp_number: string
+    whatsapp_number: string | null
     phone: string | null
     category: string | null
     address: string | null

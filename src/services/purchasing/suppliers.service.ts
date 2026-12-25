@@ -29,7 +29,9 @@ export function normaliseWhatsApp(raw: string): string {
 export async function listSuppliers(opts: { search?: string; includeInactive?: boolean; limit?: number; offset?: number }): Promise<{ suppliers: Supplier[]; total: number }> {
   const limit = Math.min(Math.max(opts.limit ?? 100, 1), 200);
   const offset = Math.max(opts.offset ?? 0, 0);
-  let q = db.from('suppliers').select('*', { count: 'exact' }).is('deleted_at', null);
+  let q = db.from('suppliers').select('*', { count: 'exact' }).is('deleted_at', null)
+    // Suppliers the Store added by name have no number, so nothing here can message them.
+    .not('whatsapp_number', 'is', null);
   if (!opts.includeInactive) q = q.eq('is_active', true);
   const term = searchTerm(opts.search);
   if (term) {

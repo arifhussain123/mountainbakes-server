@@ -8,6 +8,8 @@ import type {
   StoreReceiptInput,
   StoreStockRow,
 } from '../../shared';
+import { assertStagedAttachments, bindAttachments, listAttachments, listAttachmentsFor } from '../attachments.service';
+import { audit } from './catalog.service';
 import { api, call, clientError, db, httpError, searchTerm, type StoreActor } from './common';
 
 /**
@@ -25,8 +27,14 @@ const page = (limit?: number, offset?: number) => {
 // ── Receiving ───────────────────────────────────────────────────────────────
 
 export async function receive(input: StoreReceiptInput, actor: StoreActor): Promise<StoreReceipt> {
+  const { attachmentIds = [], ...receipt } = input;
+  // Checked before any stock moves. A retry of a saved receipt skips it: its
+  // pictures may already be bound.
+  if (attachmentIds.length && !(await savedReceiptId(input.clientRequestId))) {
+    await assertStagedAttachments({ entity: 'store_receipt', attachmentIds, actor });
+  }
   const { data, error } = await db.rpc('store_receive_stock', {
-    p_actor_id: actor.uid, p_actor_name: actor.name, p_actor_role: actor.role, p_input: input,
+    p_actor_id: actor.uid, p_actor_name: actor.name, p_actor_role: actor.role, p_input: receipt,
   });
   if (error) {
     // The same supplier, date and items are already on a receipt: the client
@@ -37,7 +45,20 @@ export async function receive(input: StoreReceiptInput, actor: StoreActor): Prom
     }
     throw clientError(error);
   }
-  return api<StoreReceipt>(data);
+  const saved = api<StoreReceipt>(data);
+  if (attachmentIds.length) {
+    const already = new Set((await listAttachments('store_receipt', saved.id)).map((a) => a.id));
+    const fresh = attachmentIds.filter((id) => !already.has(id));
+    if (fresh.length) await bindAttachments({ entity: 'store_receipt', entityId: saved.id, attachmentIds: fresh, actor });
+  }
+  return { ...saved, attachments: await listAttachments('store_receipt', saved.id) };
+}
+
+async function savedReceiptId(clientRequestId?: string): Promise<string | null> {
+  if (!clientRequestId) return null;
+  const { data, error } = await db.from('store_receipts').select('id').eq('client_request_id', clientRequestId).maybeSingle();
+  if (error) throw clientError(error);
+  return data ? String(data['id']) : null;
 }
 
 export async function listReceipts(opts: { from?: string; to?: string; search?: string; limit?: number; offset?: number }): Promise<StorePage<StoreReceipt>> {
@@ -49,7 +70,9 @@ export async function listReceipts(opts: { from?: string; to?: string; search?: 
   if (term) q = q.or(`receipt_no.ilike.%${term}%,supplier_name.ilike.%${term}%,invoice_no.ilike.%${term}%`);
   const { data, error, count } = await q.order('receipt_date', { ascending: false }).order('created_at', { ascending: false }).range(o, o + l - 1);
   if (error) throw clientError(error);
-  return { rows: api<Array<Record<string, unknown>>>(data ?? []).map(flattenReceipt), total: count ?? 0 };
+  const rows = api<Array<Record<string, unknown>>>(data ?? []).map(flattenReceipt);
+  const photos = await listAttachmentsFor('store_receipt', rows.map((r) => r.id));
+  return { rows: rows.map((r) => ({ ...r, attachments: photos.get(r.id) ?? [] })), total: count ?? 0 };
 }
 
 export async function getReceipt(id: string): Promise<StoreReceipt> {
@@ -57,7 +80,7 @@ export async function getReceipt(id: string): Promise<StoreReceipt> {
     .select('*, lines:store_batches(*, item:store_items(item_no, item_code, name, base_unit))').eq('id', id).maybeSingle();
   if (error) throw clientError(error);
   if (!data) throw httpError(404, 'Receipt not found');
-  return flattenReceipt(api<Record<string, unknown>>(data));
+  return { ...flattenReceipt(api<Record<string, unknown>>(data)), attachments: await listAttachments('store_receipt', id) };
 }
 
 function flattenReceipt(r: Record<string, unknown>): StoreReceipt {
@@ -78,6 +101,29 @@ export async function listSuppliers(): Promise<Array<{ id: string; name: string;
     .is('deleted_at', null).eq('is_active', true).order('name').range(0, 499);
   if (error) throw clientError(error);
   return api(data ?? []);
+}
+
+/**
+ * Save a supplier by name from the receiving form. A name already on the list
+ * (any case) is returned rather than saved twice.
+ */
+export async function addSupplier(rawName: string, actor: StoreActor): Promise<{ id: string; name: string; supplierCode: string }> {
+  const name = rawName.trim().replace(/\s+/g, ' ');
+  const pattern = name.replace(/[\\%_]/g, '\\$&');
+  const { data: found, error: findErr } = await db.from('suppliers').select('id, name, supplier_code, is_active')
+    .ilike('name', pattern).is('deleted_at', null).order('is_active', { ascending: false }).limit(1);
+  if (findErr) throw clientError(findErr);
+  const hit = found?.[0];
+  if (hit) {
+    if (!hit['is_active']) throw httpError(409, `${String(hit['name'])} is on the supplier list but inactive. Ask Admin to activate it.`);
+    return { id: String(hit['id']), name: String(hit['name']), supplierCode: String(hit['supplier_code']) };
+  }
+  const { data, error } = await db.from('suppliers')
+    .insert({ name, created_by: actor.uid, created_by_name: actor.name }).select('id, name, supplier_code').single();
+  if (error) throw clientError(error);
+  const saved = api<{ id: string; name: string; supplierCode: string }>(data);
+  await audit('settings', saved.id, saved.supplierCode, 'supplier added', saved.name, actor);
+  return saved;
 }
 
 // ── Adjustments ─────────────────────────────────────────────────────────────

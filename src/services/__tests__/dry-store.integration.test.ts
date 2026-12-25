@@ -105,12 +105,20 @@ before(async () => {
     TOKENS[name] = signAccessToken(a.id, session.id).token;
   }
 
+  const files = new Map<string, Buffer>();
+  (await import('../file-store')).setFileStore({
+    upload: async (_b: string, path: string, buf: Buffer) => { files.set(path, buf); },
+    remove: async (_b: string, paths: string[]) => { paths.forEach((p) => files.delete(p)); },
+    signUrls: async (_b: string, paths: string[]) => new Map(paths.map((p) => [p, `https://files.test/${p}`])),
+  } as unknown as import('../file-store').FileStore);
+
   const express = (await import('express')).default;
   const { router } = await import('../../routes/store.routes');
   const { errorHandler } = await import('../../middleware/errorHandler');
   const app = express();
   app.use(express.json());
   app.use('/api/store', router);
+  app.use('/api/attachments', (await import('../../routes/attachments.routes')).router);
   app.use(errorHandler);
   server = app.listen(0);
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -188,10 +196,10 @@ describe('receiving keeps every batch at its own price', () => {
     assert.match(r1.receiptNo, /^RCV-\d{6}$/);
     assert.equal(r1.totalAmount, 100000);
 
-    // A Store keeper may not override a price; Admin may, with a reason.
+    // The Store keeper and Admin may type another price; the reason is optional.
     const overrideLine = { itemId: almonds.id, priceId: almondBox.id, packages: 30, overridePrice: 2200, overrideReason: 'New invoice rate' };
-    assert.equal((await call('store', 'POST', '/receipts', { receiptDate: today, supplierName: 'Hashmi Dry Fruits', lines: [overrideLine] })).status, 409);
-    assert.equal((await call('admin', 'POST', '/receipts', { receiptDate: today, supplierName: 'Hashmi Dry Fruits', lines: [{ ...overrideLine, overrideReason: '' }] })).status, 400);
+    assert.equal((await call('store', 'POST', '/receipts', { receiptDate: today, supplierName: 'Hashmi Dry Fruits', lines: [{ ...overrideLine, overridePrice: 0 }] })).status, 400);
+    assert.equal((await call('fin', 'POST', '/receipts', { receiptDate: today, supplierName: 'Hashmi Dry Fruits', lines: [overrideLine] })).status, 403);
     const r2 = await ok('admin', 'POST', '/receipts', { receiptDate: today, supplierName: 'Hashmi Dry Fruits', lines: [overrideLine] });
     assert.equal(r2.totalAmount, 66000);
 
@@ -221,6 +229,92 @@ describe('receiving keeps every batch at its own price', () => {
     assert.deepEqual(prices.map((p: Json) => p.state).sort(), ['active', 'scheduled']);
     const costs = await q(`select unit_cost::float c from store_batches where item_id = $1 order by created_at`, [almonds.id]);
     assert.deepEqual(costs.map((c) => c.c), [2000, 2200]);
+  });
+});
+
+describe('a price typed on a receipt stays on that receipt', () => {
+  test('the Store changes it without a reason; Price Control and older receipts do not move', async () => {
+    const dates = await ok('store', 'POST', '/items', item('DAT-001', 'Dates'));
+    const price = await ok('admin', 'POST', '/prices', { itemId: dates.id, packageName: 'Box', packageQty: 5, price: 1000, effectiveFrom: today });
+    const receive = (packages: number, extra: Json = {}) => ok('store', 'POST', '/receipts', {
+      receiptDate: today, supplierName: 'Khajoor House', lines: [{ itemId: dates.id, priceId: price.id, packages, ...extra }],
+    });
+    const before = await receive(2);
+    const changed = await receive(3, { overridePrice: 1150.5 });
+    const same = await receive(4, { overridePrice: 1000 });
+    const next = await receive(5);
+
+    assert.equal(changed.totalAmount, 3451.5);
+    assert.equal(changed.lines[0].pricePerPackage, 1150.5);
+    assert.equal(changed.lines[0].listPrice, 1000);
+    assert.equal(changed.lines[0].unitCost, 230.1);
+    assert.equal(changed.lines[0].overrideReason, 'Price changed on receiving');
+    assert.equal(same.lines[0].overrideReason, null, 'typing the same price is not a change');
+    assert.equal(next.totalAmount, 5000, 'the next receipt starts from Price Control again');
+    const old = await ok('store', 'GET', `/receipts/${before.id}`);
+    assert.equal(old.totalAmount, 2000);
+    assert.equal(old.lines[0].pricePerPackage, 1000);
+    const prices = await ok('admin', 'GET', `/prices?itemId=${dates.id}&history=true`);
+    assert.deepEqual(prices.map((p: Json) => [p.price, p.state]), [[1000, 'active']]);
+    const audit = await q(`select entity_ref, actor_role, detail from store_audit_events where action = 'price changed' and entity_id = $1`, [changed.id]);
+    assert.equal(audit.length, 1);
+    assert.equal(audit[0].actor_role, 'store_user');
+    assert.match(audit[0].detail, /1150\.50 .*Price Control Rs\. 1000\.00/);
+  });
+});
+
+describe('a new supplier and pictures on a receipt', () => {
+  const upload = async (as: string) => {
+    const form = new FormData();
+    form.set('entity', 'store_receipt');
+    form.set('photo', new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4])], { type: 'image/jpeg' }), 'bill.jpg');
+    const r = await fetch(`${base}/api/attachments`, { method: 'POST', headers: { Authorization: `Bearer ${TOKENS[as]}` }, body: form });
+    return { status: r.status, body: (await r.json()) as Json };
+  };
+  let supplier: Json;
+
+  test('the Store saves a supplier by name once; WhatsApp Purchasing does not list it', async () => {
+    supplier = await ok('store', 'POST', '/suppliers', { name: '  Al  Madina Traders ' });
+    assert.equal(supplier.name, 'Al Madina Traders');
+    assert.match(supplier.supplierCode, /^SPL-/);
+    assert.equal((await ok('store', 'POST', '/suppliers', { name: 'al madina TRADERS' })).id, supplier.id);
+    assert.ok((await ok('store', 'GET', '/suppliers')).some((s: Json) => s.id === supplier.id));
+    assert.equal((await call('store', 'POST', '/suppliers', { name: ' ' })).status, 400);
+    assert.equal((await call('fin', 'POST', '/suppliers', { name: 'Nope' })).status, 403);
+    // A wildcard in a name is text, not a pattern.
+    assert.notEqual((await ok('store', 'POST', '/suppliers', { name: 'Al%' })).id, supplier.id);
+    const { listSuppliers } = await import('../purchasing/suppliers.service');
+    assert.equal((await listSuppliers({})).suppliers.some((s) => s.id === supplier.id), false);
+  });
+
+  test('a picture is saved with the receipt and listed with it; a retry changes nothing', async () => {
+    const fig = await ok('store', 'POST', '/items', item('FIG-001', 'Figs'));
+    const price = await ok('admin', 'POST', '/prices', { itemId: fig.id, packageName: 'Box', packageQty: 1, price: 700, effectiveFrom: today });
+    assert.equal((await upload('prod')).status, 403);
+    const up = await upload('store');
+    assert.equal(up.status, 201, JSON.stringify(up.body));
+    const photo = up.body.attachment;
+    const body = { receiptDate: today, supplierId: supplier.id, clientRequestId: randomUUID(), attachmentIds: [photo.id], lines: [{ itemId: fig.id, priceId: price.id, packages: 2 }] };
+
+    // Somebody else's picture is refused before any stock moves.
+    assert.equal((await call('admin', 'POST', '/receipts', body)).status, 409);
+    assert.equal(await num(`select available_qty from store_items where id = $1`, [fig.id]), 0);
+
+    const saved = await ok('store', 'POST', '/receipts', body);
+    assert.equal(saved.supplierName, 'Al Madina Traders');
+    assert.deepEqual(saved.attachments.map((a: Json) => a.id), [photo.id]);
+    const again = await ok('store', 'POST', '/receipts', body);
+    assert.equal(again.id, saved.id);
+    assert.equal(again.attachments.length, 1);
+    assert.equal(await num(`select available_qty from store_items where id = $1`, [fig.id]), 2);
+
+    const list = await ok('store', 'GET', '/receipts?limit=3');
+    const row = list.rows.find((r: Json) => r.id === saved.id);
+    assert.match(row.attachments[0].url, /^https:\/\/files\.test\/store_receipt\//);
+    assert.ok(list.rows.filter((r: Json) => r.id !== saved.id).every((r: Json) => r.attachments.length === 0));
+    assert.equal((await ok('store', 'GET', `/receipts/${saved.id}`)).attachments.length, 1);
+    // The same picture cannot back a second receipt.
+    assert.equal((await call('store', 'POST', '/receipts', { ...body, clientRequestId: randomUUID(), confirmDuplicate: true })).status, 409);
   });
 });
 

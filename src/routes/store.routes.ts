@@ -21,6 +21,7 @@ import {
   StoreQueryMessageSchema,
   StoreReceiptInputSchema,
   StoreSettingsSchema,
+  StoreSupplierNameSchema,
   storeCan,
   type StoreAction,
   type StoreDemandStatus,
@@ -168,6 +169,10 @@ router.post('/prices/:id/deactivate', can('prices.edit'), h((req) => catalog.dea
 // ── Receiving and stock ─────────────────────────────────────────────────────
 
 router.get('/suppliers', can('receive', 'view'), h(() => stock.listSuppliers()));
+router.post('/suppliers', can('receive'), validate(StoreSupplierNameSchema), h(async (req, res) => {
+  res.status(201);
+  return stock.addSupplier(req.body.name, req.actor!);
+}));
 router.get('/receipts', can('view'), h(async (req) => {
   return stock.listReceipts({ from: day(req.query['from']), to: day(req.query['to']), search: str(req.query['search']), limit: int(req.query['limit'], 50), offset: int(req.query['offset'], 0) });
 }));

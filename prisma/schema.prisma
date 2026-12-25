@@ -2893,7 +2893,7 @@ model suppliers {
   supplier_code                     String                   @unique @default(dbgenerated("app.next_finance_number('supplier'::text, 'SPL'::text)"))
   name                              String
   contact_person                    String?
-  whatsapp_number                   String                   @unique(map: "suppliers_whatsapp_live", where: raw("(deleted_at IS NULL)"))
+  whatsapp_number                   String?                  @unique(map: "suppliers_whatsapp_live", where: raw("(deleted_at IS NULL)"))
   phone                             String?
   category                          String?
   address                           String?
@@ -3180,6 +3180,7 @@ enum attachment_entity {
   special_order_verification
   branch_return
   finance_loan_entry
+  store_receipt
 }
 
 enum branch_discount_status {

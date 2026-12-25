@@ -32,7 +32,8 @@ export const attachment_entity = {
   cash_transfer: 'cash_transfer',
   special_order_verification: 'special_order_verification',
   branch_return: 'branch_return',
-  finance_loan_entry: 'finance_loan_entry'
+  finance_loan_entry: 'finance_loan_entry',
+  store_receipt: 'store_receipt'
 } as const
 
 export type attachment_entity = (typeof attachment_entity)[keyof typeof attachment_entity]

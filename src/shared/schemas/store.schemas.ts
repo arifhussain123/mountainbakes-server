@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { optionalAttachmentIds } from './attachment.schemas';
 import { STORE_QUERY_STATUSES, STORE_QUERY_TYPES } from '../types/store.types';
 
 // ── Dry Items Store ──────────────────────────────────────────────────────────
@@ -59,6 +60,10 @@ export const StorePriceInputSchema = z.object({
 });
 export type StorePriceInput = z.infer<typeof StorePriceInputSchema>;
 
+/** A supplier added from the receiving form: the name is all the Store needs. */
+export const StoreSupplierNameSchema = z.object({ name: text(120).min(1, 'Type the supplier name') });
+export type StoreSupplierNameInput = z.infer<typeof StoreSupplierNameSchema>;
+
 export const StoreReceiptLineSchema = z.object({
   itemId: uuid,
   priceId: uuid,
@@ -76,10 +81,12 @@ export const StoreReceiptInputSchema = z.object({
   invoiceNo: optionalText(60),
   remarks: optionalText(500),
   confirmDuplicate: z.boolean().optional(),
+  /** Pictures uploaded first to POST /api/attachments (entity `store_receipt`). */
+  attachmentIds: optionalAttachmentIds,
   clientRequestId,
   lines: z.array(StoreReceiptLineSchema).min(1, 'Add at least one item').max(100),
 }).refine((v) => !!v.supplierId || !!v.supplierName?.trim(), { message: 'Select the supplier', path: ['supplierName'] });
-export type StoreReceiptInput = z.infer<typeof StoreReceiptInputSchema>;
+export type StoreReceiptInput = z.input<typeof StoreReceiptInputSchema>;
 
 export const StoreAdjustInputSchema = z.object({
   itemId: uuid,
