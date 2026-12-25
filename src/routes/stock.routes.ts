@@ -653,8 +653,8 @@ async function findBranch(branchId: string): Promise<{ id: string; name: string 
 //
 // PARTIAL SAVES ARE POSSIBLE and the response says so. `apply_stock_correction`
 // is per-product and PostgREST gives each call its own transaction, exactly as on
-// the branch-return path above; a row that the RPC refuses (it would go negative,
-// or an Opening edit lands on a closed day) is reported in `failed` while the
+// the branch-return path above; a row that the RPC refuses (it would go
+// negative) is reported in `failed` while the
 // rows that went through stay committed. They are real stock movements — quietly
 // reversing them would be the worse lie.
 router.patch('/admin', requireRole('super_admin'), validate(AdminStockSaveSchema), async (req: AuthRequest, res, next) => {

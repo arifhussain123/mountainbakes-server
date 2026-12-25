@@ -319,8 +319,9 @@ export async function listBranchReturns(
  * from correcting almost everything Production handed back — and a `returned`
  * row the branch cannot fix and Production will not re-review is a deadlock with
  * no way out of it. What remains is the guard that was doing the real work:
- * a CLOSED business day may not be restated, whatever its returns say, because
- * it has been snapshotted and reported on. An open past day is fair game.
+ * a branch may not restate a CLOSED business day, whatever its returns say,
+ * because it has been snapshotted and reported on. An open past day is fair
+ * game, and Admin may change any day.
  *
  * The cost of allowing it is that a correction's stock movement is stamped with
  * TODAY while the return record keeps its original `business_date`, so the two
@@ -353,7 +354,8 @@ async function loadEditable(id: string, branchId: string | null): Promise<Return
         : 'Production has rejected this return, so it can no longer be changed or deleted. The stock is back on your balance.',
     );
   }
-  if (await isBusinessDayClosed(row.business_date)) {
+  // Admin (`branchId` null) may change any day, closed or not — owner, 2026-12-26.
+  if (branchId !== null && (await isBusinessDayClosed(row.business_date))) {
     throw new ReturnLockedError(
       `${row.business_date} has been closed, so its returns can no longer be changed. ` +
         'Raise a Help Desk query to correct a closed day.',
