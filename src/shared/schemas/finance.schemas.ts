@@ -134,6 +134,16 @@ export const RejectSchema = z.object({
 });
 
 /**
+ * Converting a payslip into an employee advance (Payroll → Salaries →
+ * "Convert to Advance"). The payslip is deleted, so a reason is mandatory, as
+ * for every other delete of a finance record.
+ */
+export const ConvertSalaryToAdvanceSchema = z.object({
+  reason: z.string().trim().min(3, 'A reason is required').max(500),
+});
+export type ConvertSalaryToAdvanceInput = z.infer<typeof ConvertSalaryToAdvanceSchema>;
+
+/**
  * Reversing or adjusting an entry that is already in the book — the ONLY way to
  * change a posted figure. A reason is mandatory: an adjustment with no stated
  * cause is indistinguishable from tampering when the auditor arrives.

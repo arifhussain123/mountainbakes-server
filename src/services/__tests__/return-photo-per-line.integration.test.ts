@@ -126,6 +126,7 @@ interface Actor { id: string; email: string; role: string; branchId: string | nu
 const ACTORS: Record<string, Actor> = {
   'branch-a': { id: '10000000-0000-4000-8000-000000000001', email: 'a@mb.test', role: 'branch_manager', branchId: BRANCH_A, branchName: 'DHA Branch' },
   'branch-a2': { id: '10000000-0000-4000-8000-000000000002', email: 'a2@mb.test', role: 'branch_manager', branchId: BRANCH_A, branchName: 'DHA Branch' },
+  admin: { id: '10000000-0000-4000-8000-000000000004', email: 'admin@mb.test', role: 'super_admin', branchId: null, branchName: null },
   production: { id: '10000000-0000-4000-8000-000000000003', email: 'prod@mb.test', role: 'production_user', branchId: null, branchName: null },
 };
 const TOKENS: Record<string, string> = {};
@@ -573,7 +574,8 @@ describe('reading returns: each line shows its own photo', () => {
     });
     assert.equal(saved.status, 201, JSON.stringify(saved.body));
 
-    const res = await call('production', 'GET', '/api/production-returns?limit=200');
+    // The legacy rows have a fixed date, and the queue defaults to the last 30 days.
+    const res = await call('production', 'GET', '/api/production-returns?from=2026-10-01&limit=200');
     assert.equal(res.status, 200, JSON.stringify(res.body));
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const byId = new Map<string, any>(res.body.returns.map((r: any) => [r.id, r]));
@@ -614,5 +616,33 @@ describe('PUT /api/stock/returns/:id — a correction is audited with its photo'
       `select details from audit_logs where action = 'return_revised' order by created_at desc limit 1`,
     );
     assert.match(audit.rows[0]!.details, new RegExp(`Return ${id}.*3 → 2.*photo ${p}`));
+  });
+});
+
+describe('a return on a closed day', () => {
+  test('the branch may not change it; Admin may change and withdraw it', async () => {
+    const p = await photo();
+    const saved = await returnIt({ items: [{ productId: BROWNIE, qty: 3, attachmentId: p }] });
+    assert.equal(saved.status, 201, JSON.stringify(saved.body));
+    const id = saved.body.ids[0] as string;
+    await db.query(
+      `insert into business_day_closures (business_date, status)
+       select business_date, 'success' from production_returns where id = $1`, [id]);
+    try {
+      const refused = await call('branch-a', 'PUT', `/api/stock/returns/${id}`, { qty: 2 });
+      assert.notEqual(refused.status, 200);
+      assert.match(refused.body.error, /has been closed/);
+      assert.equal(await balance(BROWNIE), 7);
+
+      const changed = await call('admin', 'PUT', `/api/stock/returns/${id}`, { qty: 2 });
+      assert.equal(changed.status, 200, JSON.stringify(changed.body));
+      assert.equal(await balance(BROWNIE), 8);
+
+      const withdrawn = await call('admin', 'DELETE', `/api/stock/returns/${id}`);
+      assert.equal(withdrawn.status, 200, JSON.stringify(withdrawn.body));
+      assert.equal(await balance(BROWNIE), 10);
+    } finally {
+      await db.query('delete from business_day_closures');
+    }
   });
 });

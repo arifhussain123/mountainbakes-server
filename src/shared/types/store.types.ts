@@ -9,6 +9,7 @@
 // not DMD-, which is the branch→Production demand), ISS-000001 (issue),
 // ADJ-000001 (adjustment), SQ-000001 (query).
 
+import type { Attachment } from './attachment.types';
 import type { UserRole } from './user.types';
 
 export const STORE_DEMAND_STATUSES = ['pending_review', 'ready_to_issue', 'issued', 'received', 'rejected', 'cancelled'] as const;
@@ -307,6 +308,8 @@ export type StoreAction =
   | 'queries.raise'
   | 'queries.admin'
   | 'reports'
+  | 'plan' // send an order or a stock count to Admin
+  | 'plan.approve'
   | 'accounts';
 
 /** The per-account switches Admin sets on a Store keeper (store_accounts). */
@@ -355,9 +358,11 @@ export function storeCan(role: string | null | undefined, action: StoreAction, f
       switch (action) {
         case 'view':
         case 'receive':
+        case 'receive.override': // the price paid, on that receipt only
         case 'demand.review':
         case 'queries.raise':
         case 'reports':
+        case 'plan':
           return true;
         case 'items.edit':
           return f.canManageItems;
@@ -682,6 +687,8 @@ export interface StoreReceipt {
   receivedByName: string | null;
   createdAt: string;
   lines: StoreBatch[];
+  /** Pictures taken on receiving. */
+  attachments?: Attachment[];
 }
 
 export interface StoreStockRow {
@@ -974,4 +981,132 @@ export interface StoreItemImportResult {
   created: number;
   updated: number;
   failed: { itemCode: string; message: string }[];
+}
+
+// ── How long stock lasts, orders, stock counts (migration 20261226000004) ────
+
+/** Days of stock at which an item should be ordered now / soon. */
+export const STORE_ORDER_NOW_DAYS = 3;
+export const STORE_ORDER_SOON_DAYS = 7;
+
+export type StorePlanState = 'out' | 'now' | 'soon' | 'ok';
+export const STORE_PLAN_LABELS: Record<StorePlanState, string> = {
+  out: 'Out of stock',
+  now: 'Order today',
+  soon: 'Order this week',
+  ok: 'Enough',
+};
+
+export interface StorePlanItem {
+  itemId: string;
+  itemNo: string;
+  itemCode: string;
+  name: string;
+  category: string;
+  baseUnit: string;
+  availableQty: number;
+  /** Promised to an approved demand, not issued yet. */
+  committed: number;
+  minStock: number;
+  /** Issued to Production per day, over the last 14 days. */
+  dailyUse: number;
+  /** Whole days the free stock lasts. Null: not used in the last 14 days. */
+  daysLeft: number | null;
+  /** Ordered and not received yet. */
+  onOrderQty: number;
+  supplierName: string | null;
+  packageName: string;
+  packageQty: number;
+  /** The last price paid for one package, or Price Control's. */
+  price: number | null;
+  /** The price paid the time before that, for the same package. */
+  previousPrice: number | null;
+  /** Null: never received, so `price` is Price Control's. */
+  lastReceivedOn: string | null;
+  suggestedPackages: number;
+}
+
+export interface StorePlanBatch {
+  id: string;
+  batchNo: string;
+  itemId: string;
+  itemName: string;
+  baseUnit: string;
+  remainingQty: number;
+  expiryDate: string;
+  /** Negative: already expired. */
+  daysLeft: number;
+  value: number;
+}
+
+export interface StorePlan {
+  day: string;
+  items: StorePlanItem[];
+  expiring: StorePlanBatch[];
+  lastCountDate: string | null;
+  pendingReorders: number;
+  pendingCounts: number;
+}
+
+/** What to do about an item: by days left, and by its low-stock level. */
+export function storePlanState(p: Pick<StorePlanItem, 'availableQty' | 'committed' | 'minStock' | 'daysLeft'>): StorePlanState {
+  if (p.availableQty <= 0) return 'out';
+  if (p.daysLeft !== null && p.daysLeft <= STORE_ORDER_NOW_DAYS) return 'now';
+  if (p.availableQty - p.committed <= p.minStock) return p.daysLeft === null || p.daysLeft > STORE_ORDER_SOON_DAYS ? 'soon' : 'now';
+  if (p.daysLeft !== null && p.daysLeft <= STORE_ORDER_SOON_DAYS) return 'soon';
+  return 'ok';
+}
+
+export type StoreRequestStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
+export const STORE_REQUEST_STATUS_LABELS: Record<StoreRequestStatus, string> = {
+  pending: 'Waiting for Admin',
+  approved: 'Approved',
+  rejected: 'Rejected',
+  cancelled: 'Cancelled',
+};
+
+interface StoreRequestBase {
+  id: string;
+  status: StoreRequestStatus;
+  createdBy: string | null;
+  createdByName: string | null;
+  createdAt: string;
+  decidedByName: string | null;
+  decidedAt: string | null;
+  decisionNote: string | null;
+}
+
+export interface StoreReorder extends StoreRequestBase {
+  orderNo: string;
+  orderDate: string;
+  note: string | null;
+  totalAmount: number;
+  lines: Array<{
+    id: string;
+    itemId: string;
+    itemName: string;
+    unit: string;
+    supplierName: string | null;
+    packageName: string;
+    packageQty: number;
+    packages: number;
+    price: number | null;
+    amount: number;
+  }>;
+}
+
+export interface StoreCount extends StoreRequestBase {
+  countNo: string;
+  countDate: string;
+  reason: string | null;
+  lines: Array<{
+    id: string;
+    itemId: string;
+    itemName: string;
+    unit: string;
+    systemQty: number;
+    countedQty: number;
+    diffValue: number;
+    adjNo: string | null;
+  }>;
 }

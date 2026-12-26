@@ -41,6 +41,9 @@ export const ATTACHMENT_ENTITIES = [
   // Refundable & Receivable Loans (migration 20261031000001): the optional
   // supporting document for one loan register entry.
   'finance_loan_entry',
+  // Dry Items Store (migration 20261225000002): the optional pictures of a
+  // delivery or its bill, taken on New Stock Receiving.
+  'store_receipt',
 ] as const;
 
 export type AttachmentEntity = (typeof ATTACHMENT_ENTITIES)[number];
@@ -62,6 +65,7 @@ export const ATTACHMENT_ENTITY_LABELS: Record<AttachmentEntity, string> = {
   cash_transfer: 'Branch cash transfer',
   branch_return: 'Branch return',
   finance_loan_entry: 'Loan register entry',
+  store_receipt: 'Store receipt',
 };
 
 /**

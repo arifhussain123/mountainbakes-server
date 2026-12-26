@@ -95,7 +95,8 @@ router.get('/pending-approvals', requireFinance('view'), async (req: AuthRequest
       if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw Object.assign(new Error(`${k} must be YYYY-MM-DD`), { status: 400 });
       return v || undefined;
     };
-    res.json({ items: await listPendingApprovals({ from: date('from'), to: date('to') }) });
+    // ?all=1 — every kind, branch income approvals included, whatever the date (Pending Approvals).
+    res.json({ items: await listPendingApprovals({ from: date('from'), to: date('to') }, { everyKind: req.query['all'] === '1' }) });
   } catch (err) {
     next(err);
   }

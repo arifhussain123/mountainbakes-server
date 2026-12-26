@@ -520,7 +520,8 @@ describe('workbook', () => {
       id: `l${n}`, voucherNo: `LN-00000${n}`, seq: n, clientId: 'c1', clientCode: 'LC-000001', clientName: 'Ali Traders',
       companyName: null, entryType, ledgerHeadId: 'h', ledgerHeadName: 'Loans', branchId: null, branchName: null,
       businessDate: `2026-10-1${n - 1}`, amount: debit || credit, debit, credit, balance, paymentMethod: credit ? 'cash' : null,
-      description: `entry ${n}`, note: null, status: 'posted', cancelReason: null, cancelledByName: null, cancelledAt: null,
+      description: `entry ${n}`, note: null, status: 'posted', settles: credit ? 'refundable_loan' : null, ledgerEntryId: credit ? `v${n}` : null,
+      ledgerVoucherNo: credit ? `PV-00000${n}` : null, approvedByName: null, approvedAt: null, cancelReason: null, cancelledByName: null, cancelledAt: null,
       createdByName: 'x', createdAt: '2026-10-10T00:00:00Z',
     });
     const entries = [
@@ -537,7 +538,7 @@ describe('workbook', () => {
       }],
       ledger: {
         from: '2026-10-10', to: '2026-10-12', openingBalance: 0, totalDebit: 150000, totalRefundable: 100000, totalReceivable: 50000,
-        totalCredit: 30000, closingBalance: 125000,
+        totalCredit: 30000, totalPaidRefundable: 30000, totalPaidReceivable: 0, closingBalance: 125000, closingRefundable: 100000, closingReceivable: 25000, pendingCount: 0, pendingAmount: 0,
         total: 3, limit: 3, offset: 0, entries,
       },
     };

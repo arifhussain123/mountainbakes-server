@@ -1,12 +1,12 @@
 import { z } from 'zod';
 import { FINANCE_PAYMENT_METHODS } from '../types/finance.types';
-import { LOAN_ENTRY_STATUSES, LOAN_ENTRY_TYPES } from '../types/finance-loan.types';
+import { LOAN_ENTRY_STATUSES, LOAN_ENTRY_TYPES, LOAN_SETTLES } from '../types/finance-loan.types';
 import { optionalAttachmentIds } from './attachment.schemas';
 
 /**
  * Refundable & Receivable Loans — request bodies. The SQL functions in
- * migration 20261031000001 re-check every rule here (client active, head
- * type, amount, date); these give the form its messages.
+ * migrations 20261031000001 and 20261217000003 re-check every rule here (client
+ * active, loan kind, head type, amount, date); these give the form its messages.
  */
 
 const businessDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD');
@@ -57,6 +57,8 @@ export const CreateLoanEntrySchema = z
     businessDate,
     amount: money,
     paymentMethod: z.enum(FINANCE_PAYMENT_METHODS).nullish(),
+    /** Paid Payment: the kind of loan it is against. Left out, the client's own loans decide. */
+    settles: z.enum(LOAN_SETTLES).nullish(),
     description: z.string().trim().min(2, 'Description is required').max(300),
     note: optionalText(500),
     attachmentIds: optionalAttachmentIds,
@@ -69,6 +71,10 @@ export const CreateLoanEntrySchema = z
 
 export const CancelLoanEntrySchema = z.object({
   reason: z.string().trim().min(3, 'Say why this entry is being cancelled').max(300),
+});
+
+export const RejectLoanPaymentSchema = z.object({
+  reason: z.string().trim().min(3, 'Say why this payment is being rejected').max(300),
 });
 
 export const LoanLedgerQuerySchema = z.object({

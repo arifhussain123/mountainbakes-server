@@ -1383,7 +1383,7 @@ router.patch('/:id/figures', requireRole('super_admin'), validate(ChangeFiguresS
       // Absolute targets, not deltas: the admin enters the figures as they should
       // read. `opening` is honoured too (migration 79), but it is the one figure
       // whose movement lands on the PREVIOUS business day, because that is the day
-      // it describes — the RPC refuses it if that day has been closed.
+      // it describes. Admin may correct it even when that day has been closed.
       const targets: StockCorrectionTargets = {};
       for (const key of ['opening', 'newQty', 'sold', 'returned', 'adjustment', 'balance'] as const) {
         const raw = edits[key];

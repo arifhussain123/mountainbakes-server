@@ -7,6 +7,7 @@ import {
   canAccessFinanceHelpDesk,
   isBranchRole,
   isFinanceRole,
+  storeCan,
   type AttachmentEntity,
   type UserRole,
 } from '../shared';
@@ -72,6 +73,8 @@ const ENTITY_ROLES: Record<AttachmentEntity, (role: UserRole) => boolean> = {
   // Branch returns (migration 148): the same roles POST /api/stock/return
   // admits. Production and Finance only ever READ this photo, off the return.
   branch_return: (r) => isBranchRole(r) || r === 'super_admin',
+  // Dry Items Store: whoever may record a delivery may photograph it.
+  store_receipt: (r) => storeCan(r, 'receive'),
 };
 
 router.use(authenticate);

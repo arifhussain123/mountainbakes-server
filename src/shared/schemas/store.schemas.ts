@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { optionalAttachmentIds } from './attachment.schemas';
 import { STORE_BARCODE_TYPES, STORE_PO_ACTIONS, STORE_QUERY_STATUSES, STORE_QUERY_TYPES, STORE_UNIT_TYPES } from '../types/store.types';
 
 // ── Dry Items Store ──────────────────────────────────────────────────────────
@@ -72,15 +73,22 @@ export const StorePriceInputSchema = z.object({
 });
 export type StorePriceInput = z.infer<typeof StorePriceInputSchema>;
 
+/** A supplier added from the receiving form: the name is all the Store needs. */
+export const StoreSupplierNameSchema = z.object({ name: text(120).min(1, 'Type the supplier name') });
+export type StoreSupplierNameInput = z.infer<typeof StoreSupplierNameSchema>;
+
 export const StoreReceiptLineSchema = z.object({
   itemId: uuid,
-  priceId: uuid,
+  /** A Price Control price; or none, with the package and its price typed. */
+  priceId: uuid.optional().nullable(),
+  packageName: optionalText(40),
+  packageQty: quantity.optional().nullable(),
   packages: z.number().int('Whole packages only').min(1, 'At least 1 package').max(100_000),
   overridePrice: money.optional().nullable(),
   overrideReason: optionalText(200),
   batchNo: optionalText(60),
   expiryDate: isoDate.optional().nullable(),
-});
+}).refine((l) => !!l.priceId || (!!l.packageName && !!l.packageQty), { message: 'Select the package delivered', path: ['priceId'] });
 
 export const StoreReceiptInputSchema = z.object({
   receiptDate: isoDate,
@@ -89,10 +97,12 @@ export const StoreReceiptInputSchema = z.object({
   invoiceNo: optionalText(60),
   remarks: optionalText(500),
   confirmDuplicate: z.boolean().optional(),
+  /** Pictures uploaded first to POST /api/attachments (entity `store_receipt`). */
+  attachmentIds: optionalAttachmentIds,
   clientRequestId,
   lines: z.array(StoreReceiptLineSchema).min(1, 'Add at least one item').max(100),
 }).refine((v) => !!v.supplierId || !!v.supplierName?.trim(), { message: 'Select the supplier', path: ['supplierName'] });
-export type StoreReceiptInput = z.infer<typeof StoreReceiptInputSchema>;
+export type StoreReceiptInput = z.input<typeof StoreReceiptInputSchema>;
 
 export const StoreAdjustInputSchema = z.object({
   itemId: uuid,
@@ -269,3 +279,37 @@ export const StoreItemImportCommitSchema = z.object({
 });
 export type StoreItemImportCommitInput = z.infer<typeof StoreItemImportCommitSchema>;
 export type StoreItemImportCommitRow = StoreItemImportCommitInput['rows'][number];
+
+const uniqueItems = (ls: Array<{ itemId: string }>) => new Set(ls.map((l) => l.itemId)).size === ls.length;
+
+/** An order: supplier, package and price are the server's (the last ones used). */
+export const StoreReorderInputSchema = z.object({
+  note: optionalText(300),
+  clientRequestId,
+  lines: z
+    .array(z.object({ itemId: uuid, packages: z.number({ message: 'Enter how many' }).int('Whole packages only').min(1, 'At least 1').max(100_000) }))
+    .min(1, 'Choose at least one item')
+    .max(200)
+    .refine(uniqueItems, 'An item appears twice'),
+});
+export type StoreReorderInput = z.infer<typeof StoreReorderInputSchema>;
+
+const countQty = z.number({ message: 'Enter 0 or more' }).min(0, 'Enter 0 or more').max(1_000_000).multipleOf(0.001, 'At most 3 decimal places');
+
+/** A stock count. `systemQty` is what the keeper was shown while counting. */
+export const StoreCountInputSchema = z.object({
+  reason: optionalText(200),
+  clientRequestId,
+  lines: z
+    .array(z.object({ itemId: uuid, countedQty: countQty, systemQty: countQty }))
+    .min(1, 'Count at least one item')
+    .max(1000)
+    .refine(uniqueItems, 'An item appears twice'),
+});
+export type StoreCountInput = z.infer<typeof StoreCountInputSchema>;
+
+export const StoreRequestDecisionSchema = z.object({
+  decision: z.enum(['approved', 'rejected', 'cancelled']),
+  note: optionalText(300),
+}).refine((v) => v.decision !== 'rejected' || !!v.note?.trim(), { message: 'Give the Store a reason', path: ['note'] });
+export type StoreRequestDecisionInput = z.infer<typeof StoreRequestDecisionSchema>;

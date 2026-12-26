@@ -255,6 +255,10 @@ export type LedgerSourceType =
   | 'branch_share_bonus'
   // Migration 115 — a vendor payment posted from procurement.
   | 'vendor_payment'
+  // Migration 20261217000003 — an approved loan payment (LN-): PV- against a
+  // refundable loan, RV- against a receivable one. `sourceId` is the
+  // finance_loan_entries row.
+  | 'loan_payment'
   // Migration 118 — a branch's cash / Easypaisa / bank handover, approved by
   // Finance. One debit under INC-BRANCH-CASH; `sourceId` is the cash_transfers
   // row, which carries the photo the Daily Ledger shows.
@@ -1203,6 +1207,12 @@ export const FINANCE_TICKET_REFERENCES = {
   // note — and deletable; an approved one's RV- receipt is reversed and
   // re-posted by the SQL rather than edited.
   cash_transfer:        { prefix: 'CT',  table: 'cash_transfers',           refColumn: 'transfer_no',  label: 'Cash Transfer' },
+  // Migration 20261217000001: a Refundable & Receivable Loans register entry
+  // (LN-). Amendable — amount, description, note — and deletable, where delete
+  // takes it out of every loan list, export and balance. The row itself is kept,
+  // stored as cancelled, for the query and the audit trail. An approved payment's PV-/RV-
+  // moves with it either way; a loan has no voucher.
+  loan_entry:           { prefix: 'LN',  table: 'finance_loan_entries',     refColumn: 'voucher_no',   label: 'Loan Entry' },
 } as const;
 
 export type FinanceTicketReferenceType = keyof typeof FINANCE_TICKET_REFERENCES;
@@ -1226,6 +1236,7 @@ export const FINANCE_TICKET_REFERENCE_LABELS: Record<FinanceTicketReferenceType,
   branch_share_payment: 'Branch Share',
   order: 'Sale',
   cash_transfer: 'Cash Transfer',
+  loan_entry: 'Loan Entry',
 };
 
 /**
@@ -2034,6 +2045,19 @@ export const FINANCE_AMENDABLE_FIELDS: Record<FinanceTicketReferenceType, Financ
     { key: 'fuelCharges', label: 'Fuel Charges', kind: 'money', movesLedger: true },
     { key: 'note', label: 'Deposit note', kind: 'text', movesLedger: false },
   ],
+  /**
+   * A loan register entry (migration 20261217000001). Debit or credit follows
+   * the amount on its fixed side; balances are computed on read, so nothing
+   * else needs restating. The client, type, head and date are not offered:
+   * a wrong one is a different entry — delete (cancel) it and post the right one.
+   */
+  loan_entry: [
+    // `false`: nothing is reversed or re-posted. An approved payment's PV-/RV- is
+    // corrected in place with it; a loan has no voucher.
+    { key: 'amount', label: 'Amount', kind: 'money', movesLedger: false },
+    { key: 'description', label: 'Description', kind: 'text', movesLedger: false },
+    { key: 'note', label: 'Note', kind: 'text', movesLedger: false },
+  ],
 };
 
 /**
@@ -2277,16 +2301,18 @@ export interface FinanceDashboardRecordsPage {
 /** Which approval queue a pending document sits in — and so which screen decides it. */
 /**
  * `branch_income` (a branch's income approval still being verified) is only
- * returned for a DATE-RANGED request — the Monthly Ledger and Pending Approvals
- * by date — so clients that read the undated list keep the four kinds they know.
+ * returned for a DATE-RANGED request (the Monthly Ledger) or one asking for
+ * every kind (`?all=1`, Pending Approvals), so clients that read the plain
+ * undated list keep the kinds they know.
  */
-export type FinancePendingApprovalKind = 'transaction' | 'partner_expense' | 'salary' | 'advance' | 'branch_income';
+export type FinancePendingApprovalKind = 'transaction' | 'partner_expense' | 'salary' | 'advance' | 'loan_payment' | 'branch_income';
 
 export const FINANCE_PENDING_APPROVAL_LABELS: Record<FinancePendingApprovalKind, string> = {
   transaction: 'Income / Expense',
   partner_expense: 'Partner Expense',
   salary: 'Salary',
   advance: 'Employee Advance',
+  loan_payment: 'Loan Payment',
   branch_income: 'Branch Income Approval',
 };
 

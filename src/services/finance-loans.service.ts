@@ -19,17 +19,19 @@ const db = dbFor('finance-loans');
 /**
  * Refundable & Receivable Loans — the client-wise loan register.
  *
- * ─── Separate from the General Ledger ────────────────────────────────────────
- * Nothing in this module calls post_finance_ledger_entry or touches
- * ledger_entries. A loan is not income, a payment against it is not an expense,
- * and the cash book, profit and every existing finance report stay exactly as
- * they were. The accounting workbook reads the balances from here and shows
- * them as a memorandum under Liabilities (finance-accounting.service.ts).
+ * ─── What reaches the finance ledger ─────────────────────────────────────────
+ * Recording a LOAN posts nothing to ledger_entries. A PAYMENT does, once a
+ * Finance approver approves it: a PV- when it pays a refundable loan (money
+ * out), an RV- when it is against a receivable one (money in). Until then it is
+ * in no balance. The entry and its voucher move together in both directions —
+ * see migration 20261217000003. The accounting workbook also shows the
+ * outstanding balances as a memorandum under Liabilities
+ * (finance-accounting.service.ts).
  *
  * ─── The rules live in Postgres ──────────────────────────────────────────────
- * Migration 20261031000001: post_finance_loan_entry decides the side from the
- * entry type, checks the client and the head, and numbers the voucher (LN-) in
- * one statement; finance_loan_ledger computes opening, totals and the running
+ * post_finance_loan_entry decides the side from the entry type, checks the
+ * client and the head, and numbers the entry (LN-) in one statement;
+ * approve_finance_loan_payment posts the voucher; finance_loan_ledger computes opening, totals and the running
  * balance when read. This module names fields and maps errors.
  */
 
@@ -314,6 +316,11 @@ function toEntry(raw: Record<string, unknown>): LoanEntry {
     description: String(raw['description']),
     note: (raw['note'] as string | null) ?? null,
     status: raw['status'] as LoanEntry['status'],
+    settles: (raw['settles'] as LoanEntry['settles']) ?? null,
+    ledgerEntryId: (raw['ledgerEntryId'] as string | null) ?? null,
+    ledgerVoucherNo: (raw['ledgerVoucherNo'] as string | null) ?? null,
+    approvedByName: (raw['approvedByName'] as string | null) ?? null,
+    approvedAt: (raw['approvedAt'] as string | null) ?? null,
     cancelReason: (raw['cancelReason'] as string | null) ?? null,
     cancelledByName: (raw['cancelledByName'] as string | null) ?? null,
     cancelledAt: (raw['cancelledAt'] as string | null) ?? null,
@@ -325,7 +332,7 @@ function toEntry(raw: Record<string, unknown>): LoanEntry {
 export type LoanLedgerQuery = Omit<LoanLedgerQueryInput, 'limit' | 'offset'> & { limit: number; offset: number };
 
 /** One page of the register, with the filtered set's opening, totals and closing balance. */
-async function readLoanLedger(q: LoanLedgerQuery): Promise<Record<string, unknown>> {
+async function readRawLoanLedger(q: LoanLedgerQuery): Promise<Record<string, unknown>> {
   const { data, error } = await db.rpc('finance_loan_ledger', {
     p_from: q.from,
     p_to: q.to,
@@ -344,19 +351,92 @@ async function readLoanLedger(q: LoanLedgerQuery): Promise<Record<string, unknow
 }
 
 /**
+ * One page of the register WITHOUT its cancelled entries. Cancelled — on the
+ * loans page, through a Help Desk query, or with its voucher — means gone from
+ * every list, count and export (owner, 2026-12-19). The row stays in the table
+ * for the query and the audit trail. A rejected payment is not cancelled and
+ * still shows.
+ *
+ * No figure changes: a cancelled row was never in a balance or a total, only in
+ * the rows and their count.
+ */
+async function readLoanLedger(q: LoanLedgerQuery): Promise<Record<string, unknown>> {
+  const out = await readRawLoanLedger(q);
+  if (q.status === 'cancelled') return { ...out, count: 0, rows: [] };
+  // Any other status leaves them out already.
+  if (q.status) return out;
+
+  const cancelled = num((await readRawLoanLedger({ ...q, status: 'cancelled', limit: 1, offset: 0 }))['count']);
+  if (cancelled === 0) return out;
+
+  // A page is counted in rows that are shown, so walk from the first one.
+  const WALK = 500;
+  const shown: Record<string, unknown>[] = [];
+  for (let offset = 0; shown.length < q.offset + q.limit; offset += WALK) {
+    const rows = ((await readRawLoanLedger({ ...q, limit: WALK, offset }))['rows'] ?? []) as Record<string, unknown>[];
+    shown.push(...rows.filter((r) => r['status'] !== 'cancelled'));
+    if (rows.length < WALK) break;
+  }
+  return { ...out, count: num(out['count']) - cancelled, rows: shown.slice(q.offset, q.offset + q.limit) };
+}
+
+/**
  * Total Loan Payment split by type. Only the two loan types debit the
  * register, so Receivable = totalDebit − Refundable; with no type filter that
  * costs one more read of the same function, narrowed to Refundable Loan.
+ * `refundableClosing` is that narrowed read's closing balance: the Refundable
+ * Loans up to To (they are never credited).
  */
-async function loanDebitSplit(q: LoanLedgerQuery, totalDebit: number): Promise<{ totalRefundable: number; totalReceivable: number }> {
+async function loanDebitSplit(
+  q: LoanLedgerQuery,
+  totalDebit: number,
+  closingBalance: number,
+): Promise<{ totalRefundable: number; totalReceivable: number; refundableClosing: number }> {
   if (q.entryType) {
     return {
       totalRefundable: q.entryType === 'refundable_loan' ? totalDebit : 0,
       totalReceivable: q.entryType === 'receivable_loan' ? totalDebit : 0,
+      refundableClosing: q.entryType === 'refundable_loan' ? closingBalance : 0,
     };
   }
-  const refundable = num((await readLoanLedger({ ...q, entryType: 'refundable_loan', limit: 1, offset: 0 }))['totalDebit']);
-  return { totalRefundable: refundable, totalReceivable: Math.round((totalDebit - refundable) * 100) / 100 };
+  const out = await readRawLoanLedger({ ...q, entryType: 'refundable_loan', limit: 1, offset: 0 });
+  const refundable = num(out['totalDebit']);
+  return {
+    totalRefundable: refundable,
+    totalReceivable: round2(totalDebit - refundable),
+    refundableClosing: num(out['closingBalance']),
+  };
+}
+
+const round2 = (v: number) => Math.round(v * 100) / 100;
+
+/** Earlier than any business date: the start of "everything up to To". */
+const LEDGER_START = '1900-01-01';
+
+/**
+ * Payments against a Refundable Loan — the PVs. Only posted payments credit the
+ * register, and every payment carries the kind of loan it is against (DB check
+ * constraint), so the posted payment rows of the same filters are summed, up to
+ * To: `before` is what the opening balance holds, `inWindow` what Loan Paid
+ * holds. Payments against a Receivable Loan are the remainder in each figure.
+ */
+async function refundablePayments(q: LoanLedgerQuery): Promise<{ before: number; inWindow: number }> {
+  if (q.entryType && q.entryType !== 'paid_payment') return { before: 0, inWindow: 0 };
+  const WALK = 500;
+  let before = 0;
+  let inWindow = 0;
+  for (let offset = 0; ; offset += WALK) {
+    const out = await readRawLoanLedger({ ...q, from: LEDGER_START, entryType: 'paid_payment', status: 'posted', limit: WALK, offset });
+    const rows = (out['rows'] ?? []) as Record<string, unknown>[];
+    for (const r of rows) {
+      if (r['settles'] !== 'refundable_loan') continue;
+      if (String(r['businessDate']) < q.from) before += num(r['credit']);
+      else inWindow += num(r['credit']);
+    }
+    if (rows.length < WALK) break;
+  }
+  // Loan Paid follows the Status filter; the opening balance never does.
+  return { before: round2(before), inWindow: !q.status || q.status === 'posted' ? round2(inWindow) : 0 };
 }
 
 export async function getLoanLedger(
@@ -366,7 +446,22 @@ export async function getLoanLedger(
   if (q.from > q.to) throw clientError('From must not be after To', 400);
   const out = await readLoanLedger(q);
   const totalDebit = num(out['totalDebit']);
-  const split = opts.split === false ? { totalRefundable: 0, totalReceivable: 0 } : await loanDebitSplit(q, totalDebit);
+  const totalCredit = num(out['totalCredit']);
+  const closingBalance = num(out['closingBalance']);
+  // Loan Paid and Balance split by kind: Refundable + Receivable = the total, always.
+  let split = { totalRefundable: 0, totalReceivable: 0, totalPaidRefundable: 0, totalPaidReceivable: 0, closingRefundable: 0, closingReceivable: 0 };
+  if (opts.split !== false) {
+    const [debit, paid] = await Promise.all([loanDebitSplit(q, totalDebit, closingBalance), refundablePayments(q)]);
+    const closingRefundable = round2(debit.refundableClosing - paid.before - paid.inWindow);
+    split = {
+      totalRefundable: debit.totalRefundable,
+      totalReceivable: debit.totalReceivable,
+      totalPaidRefundable: paid.inWindow,
+      totalPaidReceivable: round2(totalCredit - paid.inWindow),
+      closingRefundable,
+      closingReceivable: round2(closingBalance - closingRefundable),
+    };
+  }
   const entries = ((out['rows'] ?? []) as Record<string, unknown>[]).map(toEntry);
 
   if (opts.photos !== false && entries.length) {
@@ -379,9 +474,11 @@ export async function getLoanLedger(
     to: q.to,
     openingBalance: num(out['openingBalance']),
     totalDebit,
+    totalCredit,
+    closingBalance,
     ...split,
-    totalCredit: num(out['totalCredit']),
-    closingBalance: num(out['closingBalance']),
+    pendingCount: num(out['pendingCount']),
+    pendingAmount: num(out['pendingAmount']),
     total: num(out['count']),
     limit: q.limit,
     offset: q.offset,
@@ -405,15 +502,24 @@ export async function getLoanLedgerAll(q: Omit<LoanLedgerQuery, 'limit' | 'offse
 /**
  * One entry, with its photo. Its running balance is read from the whole
  * register's ledger for that day, so it is the same figure the Loan Ledger shows.
+ *
+ * Read by its id, a cancelled entry is still found: cancelling answers with it,
+ * and the audit trail names it. Only the lists leave it out.
  */
 export async function getLoanEntry(id: string): Promise<LoanEntry> {
   const { data, error } = await db.from('finance_loan_entries').select('business_date').eq('id', id).maybeSingle();
   if (error) throw asClientError(error);
   if (!data) throw clientError('Loan entry not found', 404);
   const day = String((data as Record<string, unknown>)['business_date']);
-  const page = await getLoanLedgerAll({ from: day, to: day });
-  const entry = page.entries.find((e) => e.id === id);
-  if (!entry) throw clientError('Loan entry not found', 404);
+  const PAGE = 500;
+  let row: Record<string, unknown> | undefined;
+  for (let offset = 0; !row; offset += PAGE) {
+    const rows = ((await readRawLoanLedger({ from: day, to: day, limit: PAGE, offset }))['rows'] ?? []) as Record<string, unknown>[];
+    row = rows.find((r) => r['id'] === id);
+    if (rows.length < PAGE) break;
+  }
+  if (!row) throw clientError('Loan entry not found', 404);
+  const entry = toEntry(row);
   entry.attachments = (await listAttachmentsFor('finance_loan_entry', [id])).get(id) ?? [];
   return entry;
 }
@@ -437,6 +543,7 @@ export async function postLoanEntry(input: CreateLoanEntryInput, actor: LoanActo
     p_note: input.note ?? null,
     p_actor_id: actor.uid,
     p_actor_name: actor.name,
+    p_settles: input.entryType === 'paid_payment' ? input.settles ?? null : null,
   });
   if (error) throw asClientError(error);
 
@@ -452,6 +559,34 @@ export async function postLoanEntry(input: CreateLoanEntryInput, actor: LoanActo
   return getLoanEntry(id);
 }
 
+/**
+ * Approve a pending payment: its PV-/RV- and its `posted` status are one
+ * database transaction. A refusal (closed day, frozen month, inactive head)
+ * leaves it pending, with no voucher number spent.
+ */
+export async function approveLoanPayment(id: string, actor: LoanActor): Promise<LoanEntry> {
+  const { error } = await db.rpc('approve_finance_loan_payment', {
+    p_id: id,
+    p_actor_id: actor.uid,
+    p_actor_name: actor.name,
+  });
+  if (error) throw asClientError(error);
+  return getLoanEntry(id);
+}
+
+/** Reject a pending payment. Final: the right one is entered again. */
+export async function rejectLoanPayment(id: string, reason: string, actor: LoanActor): Promise<LoanEntry> {
+  const { error } = await db.rpc('reject_finance_loan_payment', {
+    p_id: id,
+    p_reason: reason,
+    p_actor_id: actor.uid,
+    p_actor_name: actor.name,
+  });
+  if (error) throw asClientError(error);
+  return getLoanEntry(id);
+}
+
+/** Cancel a loan or a payment. An approved payment's voucher leaves the ledger with it. */
 export async function cancelLoanEntry(id: string, reason: string, actor: LoanActor): Promise<LoanEntry> {
   const { error } = await db.rpc('cancel_finance_loan_entry', {
     p_id: id,

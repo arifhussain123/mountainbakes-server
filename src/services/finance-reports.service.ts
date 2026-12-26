@@ -4,6 +4,7 @@ import {
   businessDaysAgoStr,
   FINANCE_PAYMENT_METHOD_LABELS,
   FINANCE_REPORT_LABELS,
+  LOAN_ENTRY_STATUS_LABELS,
   LOAN_ENTRY_TYPE_LABELS,
   SYSTEM_LEDGER_HEAD_CODES,
   type FinanceReport,
@@ -295,7 +296,7 @@ async function dailyCashBook(
 }
 
 // ---------------------------------------------------------------------------
-// Refundable & Receivable Loans — the loan register, not the finance ledger
+// Refundable & Receivable Loans — the loan register, beside the finance ledger
 // ---------------------------------------------------------------------------
 
 /**
@@ -325,6 +326,7 @@ async function loanLedger(
   const columns: FinanceReportColumn[] = [
     { key: 'businessDate', label: 'Date', format: 'date', width: 12 },
     { key: 'voucherNo', label: 'Voucher No', width: 12 },
+    { key: 'ledgerVoucherNo', label: 'PV / RV No', width: 12 },
     { key: 'entryType', label: 'Entry Type', width: 14 },
     { key: 'clientName', label: 'Client', width: 20 },
     { key: 'ledgerHeadName', label: 'Ledger Head', width: 18 },
@@ -341,12 +343,13 @@ async function loanLedger(
   const clientLabel = q.clientId ? client?.clientName ?? 'Selected client' : 'All clients';
 
   return {
-    ...shell('loan_ledger', from, to, by, `${clientLabel} · ${period(from, to)} · separate loan register, not in the General Ledger`),
+    ...shell('loan_ledger', from, to, by, `${clientLabel} · ${period(from, to)} · loan register — an approved payment is also in the Daily Ledger under its PV / RV`),
     columns,
     rows: [
       {
         businessDate: from,
         voucherNo: '',
+        ledgerVoucherNo: '',
         entryType: '',
         clientName: '',
         ledgerHeadName: '',
@@ -361,17 +364,18 @@ async function loanLedger(
       ...book.entries.map((e) => ({
         businessDate: e.businessDate,
         voucherNo: e.voucherNo,
+        ledgerVoucherNo: e.ledgerVoucherNo ?? '',
         entryType: LOAN_ENTRY_TYPE_LABELS[e.entryType],
         clientName: e.clientName,
         ledgerHeadName: e.ledgerHeadName,
-        description: e.status === 'cancelled' ? `${e.description} (cancelled: ${e.cancelReason ?? ''})` : e.description,
+        description: e.cancelReason ? `${e.description} (${e.status}: ${e.cancelReason})` : e.description,
         branchName: e.branchName ?? '—',
         paymentMethod: e.paymentMethod ? FINANCE_PAYMENT_METHOD_LABELS[e.paymentMethod] ?? e.paymentMethod : '—',
-        // A cancelled row shows its amount nowhere: it is in no total.
+        // A row that is not posted shows its amount nowhere: it is in no total.
         debit: e.status === 'posted' ? e.debit || null : null,
         credit: e.status === 'posted' ? e.credit || null : null,
         balance: e.balance,
-        status: e.status === 'posted' ? 'Posted' : 'Cancelled',
+        status: LOAN_ENTRY_STATUS_LABELS[e.status],
       })),
     ],
     totals: { debit: book.totalDebit, credit: book.totalCredit },

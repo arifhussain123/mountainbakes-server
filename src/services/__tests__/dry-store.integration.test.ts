@@ -105,12 +105,20 @@ before(async () => {
     TOKENS[name] = signAccessToken(a.id, session.id).token;
   }
 
+  const files = new Map<string, Buffer>();
+  (await import('../file-store')).setFileStore({
+    upload: async (_b: string, path: string, buf: Buffer) => { files.set(path, buf); },
+    remove: async (_b: string, paths: string[]) => { paths.forEach((p) => files.delete(p)); },
+    signUrls: async (_b: string, paths: string[]) => new Map(paths.map((p) => [p, `https://files.test/${p}`])),
+  } as unknown as import('../file-store').FileStore);
+
   const express = (await import('express')).default;
   const { router } = await import('../../routes/store.routes');
   const { errorHandler } = await import('../../middleware/errorHandler');
   const app = express();
   app.use(express.json());
   app.use('/api/store', router);
+  app.use('/api/attachments', (await import('../../routes/attachments.routes')).router);
   app.use(errorHandler);
   server = app.listen(0);
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -188,10 +196,10 @@ describe('receiving keeps every batch at its own price', () => {
     assert.match(r1.receiptNo, /^RCV-\d{6}$/);
     assert.equal(r1.totalAmount, 100000);
 
-    // A Store keeper may not override a price; Admin may, with a reason.
+    // The Store keeper and Admin may type another price; the reason is optional.
     const overrideLine = { itemId: almonds.id, priceId: almondBox.id, packages: 30, overridePrice: 2200, overrideReason: 'New invoice rate' };
-    assert.equal((await call('store', 'POST', '/receipts', { receiptDate: today, supplierName: 'Hashmi Dry Fruits', lines: [overrideLine] })).status, 409);
-    assert.equal((await call('admin', 'POST', '/receipts', { receiptDate: today, supplierName: 'Hashmi Dry Fruits', lines: [{ ...overrideLine, overrideReason: '' }] })).status, 400);
+    assert.equal((await call('store', 'POST', '/receipts', { receiptDate: today, supplierName: 'Hashmi Dry Fruits', lines: [{ ...overrideLine, overridePrice: 0 }] })).status, 400);
+    assert.equal((await call('fin', 'POST', '/receipts', { receiptDate: today, supplierName: 'Hashmi Dry Fruits', lines: [overrideLine] })).status, 403);
     const r2 = await ok('admin', 'POST', '/receipts', { receiptDate: today, supplierName: 'Hashmi Dry Fruits', lines: [overrideLine] });
     assert.equal(r2.totalAmount, 66000);
 
@@ -221,6 +229,137 @@ describe('receiving keeps every batch at its own price', () => {
     assert.deepEqual(prices.map((p: Json) => p.state).sort(), ['active', 'scheduled']);
     const costs = await q(`select unit_cost::float c from store_batches where item_id = $1 order by created_at`, [almonds.id]);
     assert.deepEqual(costs.map((c) => c.c), [2000, 2200]);
+  });
+});
+
+describe('a price typed on a receipt stays on that receipt', () => {
+  test('the Store changes it without a reason; Price Control and older receipts do not move', async () => {
+    const dates = await ok('store', 'POST', '/items', item('DAT-001', 'Dates'));
+    const price = await ok('admin', 'POST', '/prices', { itemId: dates.id, packageName: 'Box', packageQty: 5, price: 1000, effectiveFrom: today });
+    const receive = (packages: number, extra: Json = {}) => ok('store', 'POST', '/receipts', {
+      receiptDate: today, supplierName: 'Khajoor House', lines: [{ itemId: dates.id, priceId: price.id, packages, ...extra }],
+    });
+    const before = await receive(2);
+    const changed = await receive(3, { overridePrice: 1150.5 });
+    const same = await receive(4, { overridePrice: 1000 });
+    const next = await receive(5);
+
+    assert.equal(changed.totalAmount, 3451.5);
+    assert.equal(changed.lines[0].pricePerPackage, 1150.5);
+    assert.equal(changed.lines[0].listPrice, 1000);
+    assert.equal(changed.lines[0].unitCost, 230.1);
+    assert.equal(changed.lines[0].overrideReason, 'Price changed on receiving');
+    assert.equal(same.lines[0].overrideReason, null, 'typing the same price is not a change');
+    assert.equal(next.totalAmount, 5000, 'the next receipt starts from Price Control again');
+    const old = await ok('store', 'GET', `/receipts/${before.id}`);
+    assert.equal(old.totalAmount, 2000);
+    assert.equal(old.lines[0].pricePerPackage, 1000);
+    const prices = await ok('admin', 'GET', `/prices?itemId=${dates.id}&history=true`);
+    assert.deepEqual(prices.map((p: Json) => [p.price, p.state]), [[1000, 'active']]);
+    const audit = await q(`select entity_ref, actor_role, detail from store_audit_events where action = 'price changed' and entity_id = $1`, [changed.id]);
+    assert.equal(audit.length, 1);
+    assert.equal(audit[0].actor_role, 'store_user');
+    assert.match(audit[0].detail, /1150\.50 .*Price Control Rs\. 1000\.00/);
+  });
+});
+
+describe('any package can be received, priced or not', () => {
+  let rice: Json;
+  const line = (extra: Json) => ({ receiptDate: today, supplierName: 'Rice Mill', confirmDuplicate: true, lines: [{ itemId: rice.id, packages: 2, ...extra }] });
+
+  test('the Store receives an item with no price, typing what the package holds and costs', async () => {
+    rice = await ok('store', 'POST', '/items', item('RIC-001', 'Rice'));
+    const r = await ok('store', 'POST', '/receipts', line({ packageName: 'bag', packageQty: 25, overridePrice: 5000 }));
+    const l = r.lines[0];
+    assert.deepEqual([l.packageName, l.packageQty, l.receivedQty, l.pricePerPackage, l.unitCost, l.amount, l.priceId, l.listPrice],
+      ['Bag', 25, 50, 5000, 200, 10000, null, null]);
+    assert.equal(r.totalAmount, 10000);
+    assert.equal((await ok('store', 'GET', `/items/${rice.id}/history`)).item.availableQty, 50);
+    assert.deepEqual(await ok('admin', 'GET', `/prices?itemId=${rice.id}&history=true`), [], 'Price Control is not written');
+    const audit = await q(`select actor_role, detail from store_audit_events where action = 'price typed' and entity_id = $1`, [r.id]);
+    assert.equal(audit.length, 1);
+    assert.match(audit[0].detail, /Rice · Bag of 25.000 KG · Rs. 5000.00/);
+  });
+
+  test('a typed package that Price Control prices is received at that price', async () => {
+    const price = await ok('admin', 'POST', '/prices', { itemId: rice.id, packageName: 'Bag', packageQty: 50, price: 9000, effectiveFrom: today });
+    const r = await ok('store', 'POST', '/receipts', line({ packageName: 'Bag', packageQty: 50 }));
+    assert.deepEqual([r.lines[0].priceId, r.lines[0].pricePerPackage, r.lines[0].overrideReason], [price.id, 9000, null]);
+    const twice = await call('store', 'POST', '/receipts', { ...line({}), lines: [
+      { itemId: rice.id, priceId: price.id, packages: 1 }, { itemId: rice.id, packageName: 'Bag', packageQty: 50, packages: 1 }] });
+    assert.equal(twice.status, 400);
+    assert.match(JSON.stringify(twice.body), /appears twice/);
+  });
+
+  test('refuses a line it cannot cost, and leaves stock alone', async () => {
+    const before = await num('select available_qty from store_items where id = $1', [rice.id]);
+    const no = async (extra: Json, msg: RegExp) => {
+      const r = await call('store', 'POST', '/receipts', line(extra));
+      assert.equal(r.status, 400, JSON.stringify(r.body));
+      assert.match(JSON.stringify(r.body), msg);
+    };
+    await no({ packageName: 'Tin', packageQty: 5 }, /enter the price of one Tin/);
+    await no({ packageName: 'Sack', packageQty: 5, overridePrice: 10 }, /not in Store Settings/);
+    await no({ packageName: 'Tin', overridePrice: 10 }, /Select the package/);
+    await no({ overridePrice: 10 }, /Select the package/);
+    const eggs = await ok('store', 'POST', '/items', item('EGG-901', 'Egg Trays', { baseUnit: 'Piece' }));
+    await no({ itemId: eggs.id, packageName: 'Box', packageQty: 2.5, overridePrice: 10 }, /whole number/);
+    assert.equal(await num('select available_qty from store_items where id = $1', [rice.id]), before);
+  });
+});
+
+describe('a new supplier and pictures on a receipt', () => {
+  const upload = async (as: string) => {
+    const form = new FormData();
+    form.set('entity', 'store_receipt');
+    form.set('photo', new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4])], { type: 'image/jpeg' }), 'bill.jpg');
+    const r = await fetch(`${base}/api/attachments`, { method: 'POST', headers: { Authorization: `Bearer ${TOKENS[as]}` }, body: form });
+    return { status: r.status, body: (await r.json()) as Json };
+  };
+  let supplier: Json;
+
+  test('the Store saves a supplier by name once; WhatsApp Purchasing does not list it', async () => {
+    supplier = await ok('store', 'POST', '/suppliers', { name: '  Al  Madina Traders ' });
+    assert.equal(supplier.name, 'Al Madina Traders');
+    assert.match(supplier.supplierCode, /^SPL-/);
+    assert.equal((await ok('store', 'POST', '/suppliers', { name: 'al madina TRADERS' })).id, supplier.id);
+    assert.ok((await ok('store', 'GET', '/suppliers')).some((s: Json) => s.id === supplier.id));
+    assert.equal((await call('store', 'POST', '/suppliers', { name: ' ' })).status, 400);
+    assert.equal((await call('fin', 'POST', '/suppliers', { name: 'Nope' })).status, 403);
+    // A wildcard in a name is text, not a pattern.
+    assert.notEqual((await ok('store', 'POST', '/suppliers', { name: 'Al%' })).id, supplier.id);
+    const { listSuppliers } = await import('../purchasing/suppliers.service');
+    assert.equal((await listSuppliers({})).suppliers.some((s) => s.id === supplier.id), false);
+  });
+
+  test('a picture is saved with the receipt and listed with it; a retry changes nothing', async () => {
+    const fig = await ok('store', 'POST', '/items', item('FIG-001', 'Figs'));
+    const price = await ok('admin', 'POST', '/prices', { itemId: fig.id, packageName: 'Box', packageQty: 1, price: 700, effectiveFrom: today });
+    assert.equal((await upload('prod')).status, 403);
+    const up = await upload('store');
+    assert.equal(up.status, 201, JSON.stringify(up.body));
+    const photo = up.body.attachment;
+    const body = { receiptDate: today, supplierId: supplier.id, clientRequestId: randomUUID(), attachmentIds: [photo.id], lines: [{ itemId: fig.id, priceId: price.id, packages: 2 }] };
+
+    // Somebody else's picture is refused before any stock moves.
+    assert.equal((await call('admin', 'POST', '/receipts', body)).status, 409);
+    assert.equal(await num(`select available_qty from store_items where id = $1`, [fig.id]), 0);
+
+    const saved = await ok('store', 'POST', '/receipts', body);
+    assert.equal(saved.supplierName, 'Al Madina Traders');
+    assert.deepEqual(saved.attachments.map((a: Json) => a.id), [photo.id]);
+    const again = await ok('store', 'POST', '/receipts', body);
+    assert.equal(again.id, saved.id);
+    assert.equal(again.attachments.length, 1);
+    assert.equal(await num(`select available_qty from store_items where id = $1`, [fig.id]), 2);
+
+    const list = await ok('store', 'GET', '/receipts?limit=3');
+    const row = list.rows.find((r: Json) => r.id === saved.id);
+    assert.match(row.attachments[0].url, /^https:\/\/files\.test\/store_receipt\//);
+    assert.ok(list.rows.filter((r: Json) => r.id !== saved.id).every((r: Json) => r.attachments.length === 0));
+    assert.equal((await ok('store', 'GET', `/receipts/${saved.id}`)).attachments.length, 1);
+    // The same picture cannot back a second receipt.
+    assert.equal((await call('store', 'POST', '/receipts', { ...body, clientRequestId: randomUUID(), confirmDuplicate: true })).status, 409);
   });
 });
 
@@ -358,6 +497,103 @@ describe('queries', () => {
     assert.equal((await call('prod', 'GET', `/queries/${query.id}`)).status, 404, 'Production cannot read the Store keeper\'s query');
     await ok('admin', 'DELETE', `/queries/${query.id}`);
     assert.equal(await num(`select count(*) from store_query_messages where query_id = $1`, [query.id]), 2);
+  });
+});
+
+describe('days left, orders and stock counts', () => {
+  let flour: Json;
+  const planOf = async (id: string) => (await ok('store', 'GET', '/plan')).items.find((x: Json) => x.itemId === id);
+  const stockOf = (id: string) => num(`select available_qty from store_items where id = $1`, [id]);
+
+  before(async () => {
+    flour = await ok('admin', 'POST', '/items', item('PLN-1', 'Plan Flour', { purchaseUnit: 'Bag', conversionQty: 50, minStock: 10 }));
+    const box = (price: number, day: string) => ({
+      receiptDate: day, supplierName: 'Plan Traders', confirmDuplicate: true,
+      lines: [{ itemId: flour.id, packageName: 'Bag', packageQty: 50, packages: 1, overridePrice: price }],
+    });
+    await ok('store', 'POST', '/receipts', box(4000, today));
+    await ok('store', 'POST', '/receipts', box(4200, today));
+  });
+
+  test('the plan reads use, days left, the last package and price, and what to order', async () => {
+    let p = await planOf(flour.id);
+    assert.equal(p.daysLeft, null, 'never issued: no rate of use');
+    assert.deepEqual([p.packageName, p.packageQty, p.price, p.previousPrice, p.supplierName, p.lastReceivedOn], ['Bag', 50, 4200, 4000, 'Plan Traders', today]);
+    const d = await ok('prod', 'POST', '/demands', { requiredDate: today, lines: [{ itemId: flour.id, qty: 40 }] });
+    await ok('store', 'POST', `/demands/${d.id}/approve-all`);
+    assert.equal((await planOf(flour.id)).committed, 40, 'promised stock is not free');
+    await ok('store', 'POST', '/issues', { demandId: d.id, receivedBy: 'Baker' });
+    p = await planOf(flour.id);
+    // One day old, so 40 a day; 60 left → 1 whole day; 14 × 40 + 10 − 60 = 510 → 11 bags.
+    assert.deepEqual([p.dailyUse, p.daysLeft, p.suggestedPackages], [40, 1, 11]);
+  });
+
+  test('batches that expire within 30 days are listed, soonest first', async () => {
+    await db.query(`update store_batches set expiry_date = $2::date + 5 where item_id = $1 and remaining_qty > 0`, [flour.id, today]);
+    const e = (await ok('store', 'GET', '/plan')).expiring.filter((x: Json) => x.itemId === flour.id);
+    assert.ok(e.length > 0);
+    assert.equal(e[0].daysLeft, 5);
+  });
+
+  test('an order: the Store sends, only Admin approves, stock does not move, and it is not suggested twice', async () => {
+    const was = await stockOf(flour.id);
+    const body = { lines: [{ itemId: flour.id, packages: 11 }], clientRequestId: randomUUID() };
+    const o = await ok('store', 'POST', '/reorders', body);
+    assert.match(o.orderNo, /^ORD-\d{6}$/);
+    assert.equal(o.totalAmount, 46200);
+    assert.equal(o.lines[0].supplierName, 'Plan Traders');
+    assert.equal((await ok('store', 'POST', '/reorders', body)).id, o.id, 'a retry is the same order');
+    assert.equal((await call('store', 'POST', `/reorders/${o.id}/decision`, { decision: 'approved' })).status, 403);
+    assert.equal((await call('fin', 'GET', '/reorders')).status, 403);
+    assert.equal((await call('prod', 'POST', '/reorders', body)).status, 403);
+    assert.equal((await ok('admin', 'POST', `/reorders/${o.id}/decision`, { decision: 'approved' })).status, 'approved');
+    assert.equal((await call('admin', 'POST', `/reorders/${o.id}/decision`, { decision: 'rejected', note: 'x' })).status, 409);
+    const p = await planOf(flour.id);
+    assert.deepEqual([p.onOrderQty, p.suggestedPackages], [550, 0]);
+    assert.equal(await stockOf(flour.id), was);
+    assert.equal(await num(`select count(*) from notifications where type = 'store_reorder'`), 2);
+  });
+
+  test('the sender may withdraw an order; a rejection needs a reason', async () => {
+    const send = () => ok('store', 'POST', '/reorders', { lines: [{ itemId: flour.id, packages: 1 }] });
+    assert.equal((await ok('store', 'POST', `/reorders/${(await send()).id}/decision`, { decision: 'cancelled' })).status, 'cancelled');
+    const o = await send();
+    assert.equal((await call('admin', 'POST', `/reorders/${o.id}/decision`, { decision: 'rejected' })).status, 400);
+    assert.equal((await ok('admin', 'POST', `/reorders/${o.id}/decision`, { decision: 'rejected', note: 'Too soon' })).decisionNote, 'Too soon');
+  });
+
+  test('a count changes stock only when Admin approves, by the difference', async () => {
+    const was = await stockOf(flour.id);
+    const line = (counted: number, shown = was) => ({ itemId: flour.id, countedQty: counted, systemQty: shown });
+    assert.equal((await call('store', 'POST', '/counts', { lines: [line(was - 2, was + 1)], reason: 'x' })).status, 409, 'a stale figure is refused');
+    assert.equal((await call('store', 'POST', '/counts', { lines: [line(was - 2)] })).status, 400, 'a difference needs a reason');
+    assert.equal(await num(`select count(*) from store_counts`), 0, 'a refused count leaves nothing behind');
+    const c = await ok('store', 'POST', '/counts', { lines: [line(was - 2)], reason: 'Weighing difference' });
+    assert.match(c.countNo, /^CNT-\d{6}$/);
+    assert.ok(c.lines[0].diffValue < 0);
+    assert.equal(await stockOf(flour.id), was);
+    assert.equal((await call('store', 'POST', '/counts', { lines: [line(was)] })).status, 409, 'one open count per item');
+    assert.equal((await call('store', 'POST', `/counts/${c.id}/decision`, { decision: 'approved' })).status, 403);
+    // 5 more arrive before Admin looks: they are kept.
+    await ok('store', 'POST', '/adjustments', { itemId: flour.id, direction: 'in', qty: 5, reason: 'Count correction' });
+    const done = await ok('admin', 'POST', `/counts/${c.id}/decision`, { decision: 'approved' });
+    assert.match(done.lines[0].adjNo, /^ADJ-/);
+    assert.equal(await stockOf(flour.id), was + 3);
+    assert.equal(await num(`select sum(remaining_qty) from store_batches where item_id = $1`, [flour.id]), was + 3);
+    const ledger = await ok('store', 'GET', `/items/${flour.id}/ledger?from=${today}&to=${today}`);
+    assert.ok(ledger.rows.some((r: Json) => String(r.detail).includes(c.countNo)));
+    assert.equal((await call('admin', 'POST', `/counts/${c.id}/decision`, { decision: 'approved' })).status, 409);
+  });
+
+  test('a matching count is recorded without moving stock; Finance reads the plan only', async () => {
+    const was = await stockOf(flour.id);
+    const c = await ok('store', 'POST', '/counts', { lines: [{ itemId: flour.id, countedQty: was, systemQty: was }] });
+    await ok('admin', 'POST', `/counts/${c.id}/decision`, { decision: 'approved' });
+    assert.equal(await stockOf(flour.id), was);
+    const list = await ok('store', 'GET', '/counts');
+    assert.equal(list.rows[0].id, c.id);
+    assert.equal((await ok('auditor', 'GET', '/plan')).lastCountDate, today);
+    assert.equal((await call('auditor', 'POST', '/counts', { lines: [] })).status, 403);
   });
 });
 

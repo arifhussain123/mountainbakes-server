@@ -5,6 +5,7 @@ import { validate } from '../middleware/validate';
 import {
   ApproveSchema,
   CancelResignationSchema,
+  ConvertSalaryToAdvanceSchema,
   CreateEmployeeAdvanceSchema,
   CreateEmployeeSchema,
   CreateSalaryPaymentSchema,
@@ -21,6 +22,7 @@ import {
 import {
   approveEmployeeAdvance,
   approveSalaryPayment,
+  convertSalaryToAdvance,
   createEmployee,
   createEmployeeAdvance,
   createSalaryPayment,
@@ -418,6 +420,63 @@ router.post(
         newValues: { reason: req.body.reason, employeeName: salary.employeeName, netSalary: salary.netSalary },
       });
       res.json({ salary });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+/**
+ * POST /api/finance/payroll/salaries/:id/convert-to-advance
+ *
+ * Money keyed as a salary that was really an advance: the payslip is deleted
+ * (stamped, its voucher removed or reversed) and an ADV- advance for the same
+ * cash takes its place — posted at once when the payslip had been paid.
+ * `approve`, because for a paid payslip this changes what the book says.
+ */
+router.post(
+  '/salaries/:id/convert-to-advance',
+  requireFinance('approve'),
+  validate(ConvertSalaryToAdvanceSchema),
+  async (req: AuthRequest, res, next) => {
+    try {
+      const id = String(req.params['id']);
+      const reason = String(req.body.reason);
+      const result = await convertSalaryToAdvance(id, reason, actorOf(req));
+      const { advance } = result;
+
+      await logFinanceAudit(req, {
+        entity: 'salary_payment',
+        entityId: id,
+        entityRef: result.salaryNo,
+        action: 'deleted',
+        newValues: {
+          softDeleted: true,
+          deletedVia: 'convert_to_advance',
+          convertedToAdvanceId: advance.id,
+          convertedToAdvanceNo: advance.advanceNo,
+          reason,
+          ...(result.ledgerRemoved ? { ledgerEntriesRemoved: result.ledgerRemoved } : {}),
+          ...(result.ledgerReversed ? { ledgerEntriesReversed: result.ledgerReversed } : {}),
+          ...(result.releasedAdvanceNos.length ? { advancesReleased: result.releasedAdvanceNos } : {}),
+        },
+      });
+      await logFinanceAudit(req, {
+        entity: 'employee_advance',
+        entityId: advance.id,
+        entityRef: advance.advanceNo,
+        action: 'created',
+        newValues: {
+          ...auditSnapshot(advance as unknown as Record<string, unknown>, [
+            'employeeName', 'businessDate', 'advanceAmount', 'totalAmount', 'status',
+          ]),
+          convertedFromSalaryNo: result.salaryNo,
+          ...(result.ledgerEntry ? { voucherNo: result.ledgerEntry.voucherNo } : {}),
+          ...(result.postingError ? { postingError: result.postingError } : {}),
+        },
+      });
+
+      res.json(result);
     } catch (err) {
       next(err);
     }

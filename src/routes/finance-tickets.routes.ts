@@ -181,7 +181,26 @@ async function resolveReference(refRaw: string): Promise<FinanceTicketReferenceL
     referenceId: data.id as string,
     referenceNo,
     label,
-    snapshot: rowToApi(data) as Record<string, unknown>,
+    snapshot: withDeletionStamp(referenceType, rowToApi(data) as Record<string, unknown>),
+  };
+}
+
+/**
+ * A loan register entry is never stamped `deleted_at`: the Help Desk's delete
+ * CANCELS it (migration 20261217000001). Every screen reads "this record is
+ * gone" from `deletedAt`, so a cancelled entry reports its cancellation in
+ * those words — one rule for the UI instead of a loan-shaped exception in it.
+ */
+function withDeletionStamp(
+  referenceType: FinanceTicketReferenceType,
+  row: Record<string, unknown>,
+): Record<string, unknown> {
+  if (referenceType !== 'loan_entry' || row['status'] !== 'cancelled') return row;
+  return {
+    ...row,
+    deletedAt: row['cancelledAt'] ?? null,
+    deletedByName: row['cancelledByName'] ?? null,
+    deleteReason: row['cancelReason'] ?? null,
   };
 }
 
@@ -194,7 +213,7 @@ async function liveReference(
   const { table } = FINANCE_TICKET_REFERENCES[referenceType];
   const { data, error } = await db.from(table).select('*').eq('id', referenceId).maybeSingle();
   if (error) throw error;
-  return data ? (rowToApi(data) as Record<string, unknown>) : null;
+  return data ? withDeletionStamp(referenceType, rowToApi(data) as Record<string, unknown>) : null;
 }
 
 async function getTicket(id: string) {
@@ -481,6 +500,7 @@ const REFERENCE_QUERY_TYPE: Record<FinanceTicketReferenceType, FinanceQueryType>
   branch_share_payment: 'branch_share',
   order: 'income',
   cash_transfer: 'payment',
+  loan_entry: 'payment',
 };
 
 /** Which free-text handle a reference of each kind also fills. */

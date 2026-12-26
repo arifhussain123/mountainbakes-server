@@ -1204,6 +1204,7 @@ model ledger_entries {
   branch_share_payments_branch_share_payments_ledger_entry_idToledger_entries       branch_share_payments[] @relation("branch_share_payments_ledger_entry_idToledger_entries")
   cash_transfers                                                                    cash_transfers[]
   employee_advances                                                                 employee_advances[]
+  finance_loan_entries                                                              finance_loan_entries?
   finance_transactions                                                              finance_transactions?
   users_ledger_entries_approved_byTousers                                           users?                  @relation("ledger_entries_approved_byTousers", fields: [approved_by], references: [id], onUpdate: NoAction)
   branches                                                                          branches?               @relation(fields: [branch_id], references: [id], onUpdate: NoAction)
@@ -2341,6 +2342,7 @@ model users {
   finance_income_approvals_finance_income_approvals_verified_byTousers finance_income_approvals[]   @relation("finance_income_approvals_verified_byTousers")
   finance_loan_clients_finance_loan_clients_created_byTousers          finance_loan_clients[]       @relation("finance_loan_clients_created_byTousers")
   finance_loan_clients_finance_loan_clients_updated_byTousers          finance_loan_clients[]       @relation("finance_loan_clients_updated_byTousers")
+  finance_loan_entries_finance_loan_entries_approved_byTousers         finance_loan_entries[]       @relation("finance_loan_entries_approved_byTousers")
   finance_loan_entries_finance_loan_entries_cancelled_byTousers        finance_loan_entries[]       @relation("finance_loan_entries_cancelled_byTousers")
   finance_loan_entries_finance_loan_entries_created_byTousers          finance_loan_entries[]       @relation("finance_loan_entries_created_byTousers")
   finance_queries_finance_queries_created_byTousers                    finance_queries[]            @relation("finance_queries_created_byTousers")
@@ -2915,7 +2917,7 @@ model suppliers {
   supplier_code                     String                    @unique @default(dbgenerated("app.next_finance_number('supplier'::text, 'SPL'::text)"))
   name                              String
   contact_person                    String?
-  whatsapp_number                   String?                   @unique(map: "suppliers_whatsapp_live", where: raw("(deleted_at IS NULL)"))
+  whatsapp_number                   String?                  @unique(map: "suppliers_whatsapp_live", where: raw("(deleted_at IS NULL)"))
   phone                             String?
   category                          String?
   address                           String?
@@ -3169,7 +3171,14 @@ model finance_loan_entries {
   created_by_name                                String?
   created_at                                     DateTime             @default(now()) @db.Timestamptz(6)
   updated_at                                     DateTime             @default(now()) @db.Timestamptz(6)
+  settles                                        String?
+  ledger_entry_id                                String?              @unique @db.Uuid
+  approved_by                                    String?              @db.Uuid
+  approved_by_name                               String?
+  approved_at                                    DateTime?            @db.Timestamptz(6)
+  users_finance_loan_entries_approved_byTousers  users?               @relation("finance_loan_entries_approved_byTousers", fields: [approved_by], references: [id], onUpdate: NoAction)
   branches                                       branches?            @relation(fields: [branch_id], references: [id], onUpdate: NoAction)
+  ledger_entries                                 ledger_entries?      @relation(fields: [ledger_entry_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   users_finance_loan_entries_cancelled_byTousers users?               @relation("finance_loan_entries_cancelled_byTousers", fields: [cancelled_by], references: [id], onUpdate: NoAction)
   finance_loan_clients                           finance_loan_clients @relation(fields: [client_id], references: [id], onUpdate: NoAction)
   users_finance_loan_entries_created_byTousers   users?               @relation("finance_loan_entries_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction)
@@ -3782,6 +3791,7 @@ enum attachment_entity {
   special_order_verification
   branch_return
   finance_loan_entry
+  store_receipt
 }
 
 enum branch_discount_status {
@@ -3949,6 +3959,7 @@ enum finance_ledger_source {
   employee_advance
   cash_transfer
   vendor_payment
+  loan_payment
 }
 
 enum ledger_entry_status {
@@ -4025,6 +4036,8 @@ enum notification_type {
   store_query
   store_query_reply
   store_price_request
+  store_reorder
+  store_count
 }
 
 enum order_status {

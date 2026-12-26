@@ -90,10 +90,11 @@ export interface BooksInput {
 }
 
 /**
- * The loan register beside the books. It is never posted to the finance
- * ledger, so it is in no account, no total and no balance check: the Balance
- * Sheet shows it as a memorandum under Liabilities and the Loan Ledger sheet
- * lists it. Amounts are rupees, as the register keeps them.
+ * The loan register beside the books. A loan itself is never posted to the
+ * finance ledger, so the outstanding balance is in no account, no total and no
+ * balance check: the Balance Sheet shows it as a memorandum under Liabilities
+ * and the Loan Ledger sheet lists it. (An approved PAYMENT is in the ledger, as
+ * the PV-/RV- voucher the other sheets already carry.) Amounts are rupees, as the register keeps them.
  */
 export interface LoansForAccounts {
   /** Posted totals per client as at `to`. */
@@ -668,7 +669,7 @@ export function buildAccountingBooks(input: BooksInput): AccountingBooks {
 
   // Refundable & Receivable Loans: a separate register, shown as a
   // memorandum. NOT added to totalLiabilities — the loans never went through
-  // the ledger, so there is no asset against them here, and adding them would
+  // the ledger (only payments against them do), so there is no asset against them here, and adding them would
   // break the balance check by exactly the loan balance.
   const loans = input.loans ?? null;
   const loanClients = (loans?.clients ?? []).filter((c) => paisa(c.balance) !== 0);
@@ -900,7 +901,7 @@ export function buildAccountingBooks(input: BooksInput): AccountingBooks {
       closing === loansOutstanding
         ? {
             key: 'loan_register', label: 'Loan register agrees with the Loan Ledger', level: 'pass',
-            detail: `Outstanding loans ${fmt(loansOutstanding)} across ${loanClients.length} client(s) equal the Loan Ledger closing balance. Shown under Liabilities as a memorandum only — never posted to the finance ledger, so not in any total here.`,
+            detail: `Outstanding loans ${fmt(loansOutstanding)} across ${loanClients.length} client(s) equal the Loan Ledger closing balance. Shown under Liabilities as a memorandum only — the loans are not posted to the finance ledger, so this is not in any total here.`,
           }
         : {
             key: 'loan_register', label: 'Loan register agrees with the Loan Ledger', level: 'warn',
@@ -924,7 +925,7 @@ export function buildAccountingBooks(input: BooksInput): AccountingBooks {
       ? `Branch Company Share is on an accrual basis from the Demand Record's start (${dr.start}): each delivered demand debits the branch's receivable and credits Company Share, and each deposit the Demand Record counts as Received credits the receivable instead of revenue. A positive balance is owed to Mountain Bakes (asset); a negative one is a credit owed back to the branch (liability). Deposits outside the Demand Record (before its start, or before a branch's first demand) stay income when received.`
       : 'Branch receivables are not included: the Demand Record is not switched on.',
     loans
-      ? 'Inventory, payables and fixed assets are not recorded in the finance ledger. Refundable & Receivable Loans are kept in their own register and never posted to the finance ledger: the outstanding balance per client is shown under Liabilities as a memorandum, outside Total liabilities, and every entry is on the Loan Ledger sheet.'
+      ? 'Inventory, payables and fixed assets are not recorded in the finance ledger. Refundable & Receivable Loans are kept in their own register: the outstanding balance per client is shown under Liabilities as a memorandum, outside Total liabilities, and every entry is on the Loan Ledger sheet. An approved loan payment is in the finance ledger as a PV (paid) or RV (received) under its ledger head, so it counts in expenses or income here.'
       : 'Inventory, payables, loans and fixed assets are not recorded in the finance ledger.',
     'General Fund = opening balances, capital introduced (Investment) and partner withdrawals (including partner advances). Branch Share Payout stays an expense.',
     'Employee advances are booked under Salaries as expenses; their recovery through payroll deductions is not a separate posting, so no advances receivable is kept.',

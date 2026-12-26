@@ -74,8 +74,8 @@ export interface StockCorrectionTargets {
   /**
    * Correctable as of migration 79. Its movement is dated to the PREVIOUS
    * business day, because opening is yesterday's closing and a movement on today
-   * cannot shift it (balance and today's net move together). Refused with
-   * `day_closed` if that previous day has been formally closed.
+   * cannot shift it (balance and today's net move together). Admin may do this
+   * on a closed day too (migration 20261226000001).
    */
   opening?: number;
   newQty?: number;
@@ -85,7 +85,11 @@ export interface StockCorrectionTargets {
   adjustment?: number;
 }
 
-/** Thrown when an Opening correction would restate an already-closed day. */
+/**
+ * Thrown when an Opening correction would restate an already-closed day. Only a
+ * database without migration 20261226000001 still answers `day_closed`; kept so
+ * that answer is reported as a refusal and never mistaken for a save.
+ */
 export class DayClosedError extends Error {
   status = 409;
   constructor(public businessDate: string) {
@@ -133,8 +137,8 @@ const figures = (raw: Record<string, unknown>): StockFigures => ({
  * one branch. The caller supplies ABSOLUTE targets for New / Sold / Returned /
  * Balance; `apply_stock_correction` (migration 33) sizes each compensating movement
  * against the LIVE figures under a row lock — never against the ticket's snapshot,
- * which was taken when the query was raised and may be hours stale. Opening is not
- * correctable (it is the previous day's closing — see the migration header).
+ * which was taken when the query was raised and may be hours stale. On a past
+ * date the figures are that day's own, as computeStockRows shows them.
  *
  * Targets that already match write nothing, so a resubmit is a true no-op.
  */

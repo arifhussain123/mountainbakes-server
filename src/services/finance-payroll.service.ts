@@ -654,6 +654,209 @@ export async function rejectSalaryPayment(
 }
 
 // ---------------------------------------------------------------------------
+// Convert a payslip into an employee advance
+// ---------------------------------------------------------------------------
+
+/** What `convertSalaryToAdvance` did, for the audit trail and the toast. */
+export interface SalaryToAdvanceResult {
+  salaryNo: string;
+  advance: EmployeeAdvance;
+  /** The advance's own voucher, when the payslip had already been paid. */
+  ledgerEntry: LedgerEntry | null;
+  /** The payslip's voucher(s) taken out of the book, e.g. "PV-000812". */
+  ledgerRemoved: string | null;
+  /** On a closed day the voucher is reversed today instead: "PV-000812 → RV-000913". */
+  ledgerReversed: string | null;
+  /** Advances the payslip had recovered, owed again now that it is gone. */
+  releasedAdvanceNos: string[];
+  /** The advance was created but could not be posted; it waits for approval. */
+  postingError: string | null;
+}
+
+/**
+ * Turn a payslip into an employee advance — for money keyed as a salary that
+ * was really handed over ahead of the payroll run.
+ *
+ * The advance carries the payslip's CASH figure (its net salary) as the advance
+ * amount, for the same employee, account and payment method, dated the day the
+ * money moved. The payslip is then deleted through `soft_delete_finance_record`,
+ * the Help Desk's own delete, so it is stamped (never destroyed) and its voucher
+ * follows it out of the book by the usual rule: removed on an open day, reversed
+ * today on a closed one.
+ *
+ * A payslip still in draft / pending / rejected has posted nothing, so the
+ * advance simply takes its place at the same stage. A paid payslip (posted or
+ * locked) becomes a POSTED advance at once, approved by whoever converted it:
+ * the cash left the till on that day and the book must keep saying so — only
+ * the label on the voucher changes, both post to EXP-SALARIES.
+ *
+ * Order of the steps, and why: the advance is created first (pending), so if
+ * the payslip delete is then refused — a frozen month, say — the new row is
+ * rolled back and nothing has changed. Only after the payslip is gone does the
+ * advance post; a refusal there leaves it pending for an approver, which is
+ * visible and fixable, never money booked twice.
+ */
+export async function convertSalaryToAdvance(
+  id: string,
+  reason: string,
+  actor: { uid: string; name: string },
+): Promise<SalaryToAdvanceResult> {
+  const salary = await getSalaryPayment(id);
+  if (!salary) throw Object.assign(new Error('Salary record not found'), { status: 404 });
+  if (salary.status === 'approved') {
+    // Approved but not posted — the posting failed half-way. Converting it now
+    // would hide that failure rather than resolve it.
+    throw Object.assign(
+      new Error(`${salary.salaryNo} is approved but not posted. Resolve its posting before converting it.`),
+      { status: 409 },
+    );
+  }
+  if (!(salary.netSalary > 0)) {
+    throw Object.assign(new Error(`${salary.salaryNo} has no net amount to convert.`), { status: 400 });
+  }
+
+  const paid = salary.status === 'posted' || salary.status === 'locked';
+  const today = businessDateStr();
+
+  // The day the money moved. A paid payslip's voucher on a signed-off day (any
+  // day closing on or after it — app.ledger_date_is_signed_off) is reversed
+  // TODAY, and nothing can post onto that day either, so the advance replacing
+  // it posts today too and the two meet on the same page of the book.
+  // Otherwise it keeps the original date.
+  let businessDate = salary.paymentDate ?? today;
+  if (paid && businessDate !== today) {
+    const { data: closed, error: closedErr } = await db
+      .from('finance_day_closings')
+      .select('business_date')
+      .gte('business_date', businessDate)
+      .limit(1);
+    if (closedErr) throw closedErr;
+    if ((closed ?? []).length > 0) businessDate = today;
+  }
+
+  const { data: employee, error: empErr } = await db
+    .from('finance_employees')
+    .select('id, name, department, designation')
+    .eq('id', salary.employeeId)
+    .maybeSingle();
+  if (empErr) throw empErr;
+  if (!employee) throw Object.assign(new Error('Employee not found'), { status: 404 });
+
+  const note = `Converted from salary ${salary.salaryNo} (${salary.salaryMonth}): ${reason}`;
+  const amount = round2(salary.netSalary);
+
+  // 1. The advance, pending (or draft, if the payslip was a draft).
+  const { data: created, error: createErr } = await db
+    .from('employee_advances')
+    .insert({
+      employee_id: employee['id'],
+      // Snapshots from the payslip, not today's master: this is the same
+      // handover, re-labelled.
+      employee_name: salary.employeeName,
+      department: salary.department ?? employee['department'],
+      designation: salary.designation ?? employee['designation'],
+      business_date: businessDate,
+      advance_amount: amount,
+      bonus_amount: 0,
+      loan_amount: 0,
+      total_amount: amount,
+      payment_method: salary.paymentMethod,
+      account: salary.account,
+      status: salary.status === 'draft' ? 'draft' : 'pending_approval',
+      notes: salary.notes ? `${note}\n${salary.notes}` : note,
+      created_by: actor.uid,
+      created_by_name: actor.name,
+    })
+    .select('id, advance_no')
+    .single();
+  if (createErr) throw createErr;
+  const advanceId = created['id'] as string;
+  const advanceNo = created['advance_no'] as string;
+
+  // Advances this payslip recovered, read before the delete so they can be
+  // released after it.
+  const { data: claimedRows, error: claimedErr } = await withoutDeleted(
+    db.from('employee_advances').select('id, advance_no').eq('recovered_by_salary_id', id),
+  );
+  if (claimedErr) throw claimedErr;
+
+  // 2. Delete the payslip, and with it its voucher. One SQL function, one
+  //    transaction: either the payslip and its voucher both go, or neither.
+  const { data: removed, error: delErr } = await db.rpc('soft_delete_finance_record', {
+    p_reference_type: 'salary_payment',
+    p_reference_id: id,
+    p_reason: `Converted to advance ${advanceNo} — ${reason}`,
+    p_actor_id: actor.uid,
+    p_actor_name: actor.name,
+    p_query_id: null,
+    p_query_no: null,
+  });
+  const outcome = (removed ?? {}) as {
+    deleted?: boolean;
+    ledgerRemoved?: string | null;
+    ledgerReversed?: string | null;
+    reason?: string;
+  };
+  if (delErr || !outcome.deleted) {
+    // Roll the advance back. A HARD delete, as in createSalaryPayment: the row
+    // is seconds old, posted nothing and has no photo — a stamped "deleted
+    // advance" for a conversion that never happened would only be noise.
+    await db.from('employee_advances').delete().eq('id', advanceId);
+    if (delErr) {
+      throw Object.assign(new Error(delErr.message), delErr.code === 'P0001' ? { status: 409 } : {});
+    }
+    throw Object.assign(new Error(`${salary.salaryNo} could not be deleted: ${outcome.reason ?? 'unknown reason'}.`), {
+      status: 409,
+    });
+  }
+
+  // 3. The advances the payslip deducted are owed again. Cleared outright, not
+  //    left to `withRecovery` to ignore: a claim by a deleted payslip would
+  //    otherwise block the next payslip from recovering them.
+  const releasedAdvanceNos = (claimedRows ?? []).map((r) => r['advance_no'] as string);
+  if (releasedAdvanceNos.length > 0) {
+    const { error: releaseErr } = await withoutDeleted(
+      db
+        .from('employee_advances')
+        .update({ recovered_by_salary_id: null, recovered_at: null })
+        .eq('recovered_by_salary_id', id),
+    );
+    if (releaseErr) console.error(`[finance] could not release advances held by ${salary.salaryNo}:`, releaseErr.message);
+  }
+
+  // 4. The payslip's photos (cash handover, transfer slip) now evidence the
+  //    advance. Moved rather than copied: a photo's storage path is unique.
+  const { error: photoErr } = await db
+    .from('attachments')
+    .update({ entity: 'employee_advance', entity_id: advanceId })
+    .eq('entity', 'salary_payment')
+    .eq('entity_id', id);
+  if (photoErr) console.error(`[finance] could not move photos from ${salary.salaryNo} to ${advanceNo}:`, photoErr.message);
+
+  // 5. A paid payslip's money already left the till: post the advance now.
+  let ledgerEntry: LedgerEntry | null = null;
+  let postingError: string | null = null;
+  if (paid) {
+    try {
+      ledgerEntry = (await approveEmployeeAdvance(advanceId, actor, null)).entry;
+    } catch (err) {
+      postingError = err instanceof Error ? err.message : String(err);
+      console.error(`[finance] ${advanceNo} (from ${salary.salaryNo}) could not be posted:`, postingError);
+    }
+  }
+
+  return {
+    salaryNo: salary.salaryNo,
+    advance: (await getEmployeeAdvance(advanceId))!,
+    ledgerEntry,
+    ledgerRemoved: outcome.ledgerRemoved ?? null,
+    ledgerReversed: outcome.ledgerReversed ?? null,
+    releasedAdvanceNos,
+    postingError,
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Employee advances
 //
 // Money handed over between payslips: an advance against this month's salary, a
@@ -1077,9 +1280,13 @@ export async function rejectEmployeeAdvance(
  *
  * The update is CONDITIONAL — an advance is claimable only if it is posted, it
  * belongs to this employee, and it is either unclaimed or held by a payslip that
- * was rejected. Two payroll runs keyed at the same moment therefore cannot both
- * take the same advance: one update matches the row, the other does not, and the
- * caller sees the shortfall.
+ * no longer stands: one that was rejected, or deleted. Exactly the rule
+ * `withRecovery` offers advances by — if the two differ, the form offers an
+ * advance this refuses, and no amount of reopening the form clears it.
+ *
+ * Two payroll runs keyed at the same moment therefore cannot both take the same
+ * advance: one update matches the row, the other does not, and the caller sees
+ * the shortfall.
  *
  * Returns the ids actually claimed, which is always what the caller must check
  * against what it asked for.
@@ -1091,8 +1298,8 @@ async function claimAdvancesForSalary(
 ): Promise<string[]> {
   if (advanceIds.length === 0) return [];
 
-  // Which of the currently-held ones are held by a rejected payslip, and so are
-  // fair game. Resolved first because the filter below has to name them.
+  // Which of the currently-held ones are held by a rejected or deleted payslip,
+  // and so are fair game. Resolved first because the filter below has to name them.
   const { data: held, error: heldErr } = await withoutDeleted(
     db
       .from('employee_advances')
@@ -1108,16 +1315,21 @@ async function claimAdvancesForSalary(
   let releasable: string[] = [];
   if (heldBy.length > 0) {
     const { data: claimers, error: claimerErr } = await withoutDeleted(
-      db.from('salary_payments').select('id, status').in('id', heldBy).eq('status', 'rejected'),
+      db.from('salary_payments').select('id, status').in('id', heldBy).neq('status', 'rejected'),
     );
     if (claimerErr) throw claimerErr;
-    releasable = (claimers ?? []).map((r) => r['id'] as string);
+    // Everything but the payslips that still stand. A deleted one is missing
+    // from this read, which is what releases its hold.
+    const standing = new Set((claimers ?? []).map((r) => r['id'] as string));
+    releasable = heldBy.filter((id) => !standing.has(id));
   }
 
   let update = withoutDeleted(
     db
       .from('employee_advances')
-      .update({ recovered_by_salary_id: salaryId })
+      // `recovered_at` may still carry a deleted payslip's stamp; this one has
+      // recovered nothing until it posts.
+      .update({ recovered_by_salary_id: salaryId, recovered_at: null })
       .in('id', advanceIds)
       .eq('employee_id', employeeId)
       .in('status', ['posted', 'locked']),

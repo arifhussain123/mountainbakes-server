@@ -32,7 +32,8 @@ export const attachment_entity = {
   cash_transfer: 'cash_transfer',
   special_order_verification: 'special_order_verification',
   branch_return: 'branch_return',
-  finance_loan_entry: 'finance_loan_entry'
+  finance_loan_entry: 'finance_loan_entry',
+  store_receipt: 'store_receipt'
 } as const
 
 export type attachment_entity = (typeof attachment_entity)[keyof typeof attachment_entity]
@@ -265,7 +266,8 @@ export const finance_ledger_source = {
   branch_share_bonus: 'branch_share_bonus',
   employee_advance: 'employee_advance',
   cash_transfer: 'cash_transfer',
-  vendor_payment: 'vendor_payment'
+  vendor_payment: 'vendor_payment',
+  loan_payment: 'loan_payment'
 } as const
 
 export type finance_ledger_source = (typeof finance_ledger_source)[keyof typeof finance_ledger_source]
@@ -356,7 +358,9 @@ export const notification_type = {
   store_issue_received: 'store_issue_received',
   store_query: 'store_query',
   store_query_reply: 'store_query_reply',
-  store_price_request: 'store_price_request'
+  store_price_request: 'store_price_request',
+  store_reorder: 'store_reorder',
+  store_count: 'store_count'
 } as const
 
 export type notification_type = (typeof notification_type)[keyof typeof notification_type]
