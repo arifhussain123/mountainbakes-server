@@ -3424,6 +3424,8 @@ enum notification_type {
   store_issue_received
   store_query
   store_query_reply
+  store_reorder
+  store_count
 }
 
 enum order_status {

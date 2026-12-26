@@ -69,6 +69,8 @@ export const TYPE_URL: Record<string, string> = {
   store_issue_received: '/store-approval',
   store_query: '/store-queries',
   store_query_reply: '/store-queries',
+  store_reorder: '/store-reorder',
+  store_count: '/store-count',
   // Special Events. NOTE this map is role-blind — the admin, branch and
   // production event screens live at three different paths, so these entries can
   // only ever be right for one role. Whoever reimplements push has to key the

@@ -357,7 +357,9 @@ export const notification_type = {
   store_issue: 'store_issue',
   store_issue_received: 'store_issue_received',
   store_query: 'store_query',
-  store_query_reply: 'store_query_reply'
+  store_query_reply: 'store_query_reply',
+  store_reorder: 'store_reorder',
+  store_count: 'store_count'
 } as const
 
 export type notification_type = (typeof notification_type)[keyof typeof notification_type]

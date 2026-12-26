@@ -10,6 +10,7 @@ import {
   StoreAccountFlagsSchema,
   StoreAdjustInputSchema,
   StoreConfirmIssueSchema,
+  StoreCountInputSchema,
   StoreDecisionSchema,
   StoreDemandInputSchema,
   StoreIssueInputSchema,
@@ -20,6 +21,8 @@ import {
   StoreQueryInputSchema,
   StoreQueryMessageSchema,
   StoreReceiptInputSchema,
+  StoreReorderInputSchema,
+  StoreRequestDecisionSchema,
   StoreSettingsSchema,
   StoreSupplierNameSchema,
   storeCan,
@@ -33,6 +36,7 @@ import * as catalog from '../services/store/catalog.service';
 import * as stock from '../services/store/stock.service';
 import * as demands from '../services/store/demands.service';
 import * as queries from '../services/store/queries.service';
+import * as plan from '../services/store/plan.service';
 import * as reports from '../services/store/reports.service';
 
 /**
@@ -113,7 +117,7 @@ async function range(req: StoreRequest): Promise<{ from: string; to: string }> {
 router.get('/me', h(async (req) => {
   const a = req.actor!;
   const actions: StoreAction[] = ['view', 'items.edit', 'items.delete', 'prices.edit', 'receive', 'receive.override', 'adjust', 'opening',
-    'demand.create', 'demand.review', 'issue', 'issue.confirm', 'queries.raise', 'queries.admin', 'reports', 'accounts'];
+    'demand.create', 'demand.review', 'issue', 'issue.confirm', 'queries.raise', 'queries.admin', 'reports', 'plan', 'plan.approve', 'accounts'];
   return {
     store: await catalog.getStore(),
     role: a.role,
@@ -256,6 +260,34 @@ router.delete('/queries/:id', can('queries.admin'), h(async (req) => {
   await queries.archiveQuery(req.params['id']!, req.actor!);
   return { ok: true };
 }));
+
+// ── Days left, orders and stock counts ──────────────────────────────────────
+
+const paging = (req: StoreRequest) => ({
+  limit: Math.min(Math.max(int(req.query['limit'], 20), 1), 100),
+  offset: Math.max(int(req.query['offset'], 0), 0),
+});
+/** Approve and reject are Admin's; the sender may only withdraw (the database checks who sent it). */
+const canDecide = (req: StoreRequest, res: Response, next: NextFunction) =>
+  can(req.body.decision === 'cancelled' ? 'plan' : 'plan.approve')(req, res, next);
+
+router.get('/plan', can('reports'), h(() => plan.getPlan()));
+
+router.get('/reorders', can('plan'), h((req) => plan.listReorders(paging(req))));
+router.post('/reorders', can('plan'), idempotent('store.reorder'), validate(StoreReorderInputSchema), h(async (req, res) => {
+  res.status(201);
+  return plan.sendReorder(req.body, req.actor!);
+}));
+router.post('/reorders/:id/decision', validate(StoreRequestDecisionSchema), canDecide, h((req) =>
+  plan.decideReorder(req.params['id']!, req.body, req.actor!)));
+
+router.get('/counts', can('plan'), h((req) => plan.listCounts(paging(req))));
+router.post('/counts', can('plan'), idempotent('store.count'), validate(StoreCountInputSchema), h(async (req, res) => {
+  res.status(201);
+  return plan.sendCount(req.body, req.actor!);
+}));
+router.post('/counts/:id/decision', validate(StoreRequestDecisionSchema), canDecide, h((req) =>
+  plan.decideCount(req.params['id']!, req.body, req.actor!)));
 
 // ── Dashboard and reports ───────────────────────────────────────────────────
 

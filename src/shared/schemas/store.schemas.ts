@@ -177,3 +177,37 @@ export const StoreSettingsSchema = z.object({
   openingDate: isoDate.optional().nullable(),
 });
 export type StoreSettingsInput = z.infer<typeof StoreSettingsSchema>;
+
+const uniqueItems = (ls: Array<{ itemId: string }>) => new Set(ls.map((l) => l.itemId)).size === ls.length;
+
+/** An order: supplier, package and price are the server's (the last ones used). */
+export const StoreReorderInputSchema = z.object({
+  note: optionalText(300),
+  clientRequestId,
+  lines: z
+    .array(z.object({ itemId: uuid, packages: z.number({ message: 'Enter how many' }).int('Whole packages only').min(1, 'At least 1').max(100_000) }))
+    .min(1, 'Choose at least one item')
+    .max(200)
+    .refine(uniqueItems, 'An item appears twice'),
+});
+export type StoreReorderInput = z.infer<typeof StoreReorderInputSchema>;
+
+const countQty = z.number({ message: 'Enter 0 or more' }).min(0, 'Enter 0 or more').max(1_000_000).multipleOf(0.001, 'At most 3 decimal places');
+
+/** A stock count. `systemQty` is what the keeper was shown while counting. */
+export const StoreCountInputSchema = z.object({
+  reason: optionalText(200),
+  clientRequestId,
+  lines: z
+    .array(z.object({ itemId: uuid, countedQty: countQty, systemQty: countQty }))
+    .min(1, 'Count at least one item')
+    .max(1000)
+    .refine(uniqueItems, 'An item appears twice'),
+});
+export type StoreCountInput = z.infer<typeof StoreCountInputSchema>;
+
+export const StoreRequestDecisionSchema = z.object({
+  decision: z.enum(['approved', 'rejected', 'cancelled']),
+  note: optionalText(300),
+}).refine((v) => v.decision !== 'rejected' || !!v.note?.trim(), { message: 'Give the Store a reason', path: ['note'] });
+export type StoreRequestDecisionInput = z.infer<typeof StoreRequestDecisionSchema>;

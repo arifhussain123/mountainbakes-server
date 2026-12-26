@@ -500,6 +500,103 @@ describe('queries', () => {
   });
 });
 
+describe('days left, orders and stock counts', () => {
+  let flour: Json;
+  const planOf = async (id: string) => (await ok('store', 'GET', '/plan')).items.find((x: Json) => x.itemId === id);
+  const stockOf = (id: string) => num(`select available_qty from store_items where id = $1`, [id]);
+
+  before(async () => {
+    flour = await ok('admin', 'POST', '/items', item('PLN-1', 'Plan Flour', { purchaseUnit: 'Bag', conversionQty: 50, minStock: 10 }));
+    const box = (price: number, day: string) => ({
+      receiptDate: day, supplierName: 'Plan Traders', confirmDuplicate: true,
+      lines: [{ itemId: flour.id, packageName: 'Bag', packageQty: 50, packages: 1, overridePrice: price }],
+    });
+    await ok('store', 'POST', '/receipts', box(4000, today));
+    await ok('store', 'POST', '/receipts', box(4200, today));
+  });
+
+  test('the plan reads use, days left, the last package and price, and what to order', async () => {
+    let p = await planOf(flour.id);
+    assert.equal(p.daysLeft, null, 'never issued: no rate of use');
+    assert.deepEqual([p.packageName, p.packageQty, p.price, p.previousPrice, p.supplierName, p.lastReceivedOn], ['Bag', 50, 4200, 4000, 'Plan Traders', today]);
+    const d = await ok('prod', 'POST', '/demands', { requiredDate: today, lines: [{ itemId: flour.id, qty: 40 }] });
+    await ok('store', 'POST', `/demands/${d.id}/approve-all`);
+    assert.equal((await planOf(flour.id)).committed, 40, 'promised stock is not free');
+    await ok('store', 'POST', '/issues', { demandId: d.id, receivedBy: 'Baker' });
+    p = await planOf(flour.id);
+    // One day old, so 40 a day; 60 left → 1 whole day; 14 × 40 + 10 − 60 = 510 → 11 bags.
+    assert.deepEqual([p.dailyUse, p.daysLeft, p.suggestedPackages], [40, 1, 11]);
+  });
+
+  test('batches that expire within 30 days are listed, soonest first', async () => {
+    await db.query(`update store_batches set expiry_date = $2::date + 5 where item_id = $1 and remaining_qty > 0`, [flour.id, today]);
+    const e = (await ok('store', 'GET', '/plan')).expiring.filter((x: Json) => x.itemId === flour.id);
+    assert.ok(e.length > 0);
+    assert.equal(e[0].daysLeft, 5);
+  });
+
+  test('an order: the Store sends, only Admin approves, stock does not move, and it is not suggested twice', async () => {
+    const was = await stockOf(flour.id);
+    const body = { lines: [{ itemId: flour.id, packages: 11 }], clientRequestId: randomUUID() };
+    const o = await ok('store', 'POST', '/reorders', body);
+    assert.match(o.orderNo, /^ORD-\d{6}$/);
+    assert.equal(o.totalAmount, 46200);
+    assert.equal(o.lines[0].supplierName, 'Plan Traders');
+    assert.equal((await ok('store', 'POST', '/reorders', body)).id, o.id, 'a retry is the same order');
+    assert.equal((await call('store', 'POST', `/reorders/${o.id}/decision`, { decision: 'approved' })).status, 403);
+    assert.equal((await call('fin', 'GET', '/reorders')).status, 403);
+    assert.equal((await call('prod', 'POST', '/reorders', body)).status, 403);
+    assert.equal((await ok('admin', 'POST', `/reorders/${o.id}/decision`, { decision: 'approved' })).status, 'approved');
+    assert.equal((await call('admin', 'POST', `/reorders/${o.id}/decision`, { decision: 'rejected', note: 'x' })).status, 409);
+    const p = await planOf(flour.id);
+    assert.deepEqual([p.onOrderQty, p.suggestedPackages], [550, 0]);
+    assert.equal(await stockOf(flour.id), was);
+    assert.equal(await num(`select count(*) from notifications where type = 'store_reorder'`), 2);
+  });
+
+  test('the sender may withdraw an order; a rejection needs a reason', async () => {
+    const send = () => ok('store', 'POST', '/reorders', { lines: [{ itemId: flour.id, packages: 1 }] });
+    assert.equal((await ok('store', 'POST', `/reorders/${(await send()).id}/decision`, { decision: 'cancelled' })).status, 'cancelled');
+    const o = await send();
+    assert.equal((await call('admin', 'POST', `/reorders/${o.id}/decision`, { decision: 'rejected' })).status, 400);
+    assert.equal((await ok('admin', 'POST', `/reorders/${o.id}/decision`, { decision: 'rejected', note: 'Too soon' })).decisionNote, 'Too soon');
+  });
+
+  test('a count changes stock only when Admin approves, by the difference', async () => {
+    const was = await stockOf(flour.id);
+    const line = (counted: number, shown = was) => ({ itemId: flour.id, countedQty: counted, systemQty: shown });
+    assert.equal((await call('store', 'POST', '/counts', { lines: [line(was - 2, was + 1)], reason: 'x' })).status, 409, 'a stale figure is refused');
+    assert.equal((await call('store', 'POST', '/counts', { lines: [line(was - 2)] })).status, 400, 'a difference needs a reason');
+    assert.equal(await num(`select count(*) from store_counts`), 0, 'a refused count leaves nothing behind');
+    const c = await ok('store', 'POST', '/counts', { lines: [line(was - 2)], reason: 'Weighing difference' });
+    assert.match(c.countNo, /^CNT-\d{6}$/);
+    assert.ok(c.lines[0].diffValue < 0);
+    assert.equal(await stockOf(flour.id), was);
+    assert.equal((await call('store', 'POST', '/counts', { lines: [line(was)] })).status, 409, 'one open count per item');
+    assert.equal((await call('store', 'POST', `/counts/${c.id}/decision`, { decision: 'approved' })).status, 403);
+    // 5 more arrive before Admin looks: they are kept.
+    await ok('store', 'POST', '/adjustments', { itemId: flour.id, direction: 'in', qty: 5, reason: 'Count correction' });
+    const done = await ok('admin', 'POST', `/counts/${c.id}/decision`, { decision: 'approved' });
+    assert.match(done.lines[0].adjNo, /^ADJ-/);
+    assert.equal(await stockOf(flour.id), was + 3);
+    assert.equal(await num(`select sum(remaining_qty) from store_batches where item_id = $1`, [flour.id]), was + 3);
+    const ledger = await ok('store', 'GET', `/items/${flour.id}/ledger?from=${today}&to=${today}`);
+    assert.ok(ledger.rows.some((r: Json) => String(r.detail).includes(c.countNo)));
+    assert.equal((await call('admin', 'POST', `/counts/${c.id}/decision`, { decision: 'approved' })).status, 409);
+  });
+
+  test('a matching count is recorded without moving stock; Finance reads the plan only', async () => {
+    const was = await stockOf(flour.id);
+    const c = await ok('store', 'POST', '/counts', { lines: [{ itemId: flour.id, countedQty: was, systemQty: was }] });
+    await ok('admin', 'POST', `/counts/${c.id}/decision`, { decision: 'approved' });
+    assert.equal(await stockOf(flour.id), was);
+    const list = await ok('store', 'GET', '/counts');
+    assert.equal(list.rows[0].id, c.id);
+    assert.equal((await ok('auditor', 'GET', '/plan')).lastCountDate, today);
+    assert.equal((await call('auditor', 'POST', '/counts', { lines: [] })).status, 403);
+  });
+});
+
 describe('reports, dashboard and Finance', () => {
   test('every report runs and exports; the dashboard answers', async () => {
     for (const t of ['daily_receiving', 'monthly_receiving', 'item_stock', 'purchase_price_history', 'production_demand', 'approved_demand', 'stock_issuance', 'remaining_stock', 'stock_adjustment', 'stock_valuation']) {

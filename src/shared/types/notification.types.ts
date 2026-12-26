@@ -46,6 +46,8 @@ export type NotificationType =
   | 'store_issue_received' // Production confirmed receipt → Store (and Admin on a difference)
   | 'store_query' // a store query was raised → Admin
   | 'store_query_reply' // either side answered or moved a store query → the other side
+  | 'store_reorder' // a store order was sent (→ Admin) or decided (→ the sender)
+  | 'store_count' // a stock count was sent (→ Admin) or decided (→ the sender)
   // Help Desk → Support Center queries (migration 25)
   | 'support_query' // a branch/production user raised a query → Admin
   | 'support_resolved' // Admin resolved/rejected or corrected the figures → raiser
