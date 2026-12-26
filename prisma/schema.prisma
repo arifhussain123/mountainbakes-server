@@ -4038,6 +4038,7 @@ enum notification_type {
   store_price_request
   store_reorder
   store_count
+  store_purchase_order
 }
 
 enum order_status {

@@ -515,6 +515,35 @@ export interface StoreSupplier {
   leadTimeDays: number | null;
   notes: string | null;
   isActive: boolean;
+  /** From receipts and orders; missing right after a save. */
+  deliveries?: number;
+  totalAmount?: number;
+  lastDelivery?: string | null;
+  openOrders?: number;
+}
+
+export interface StoreSupplierHistory {
+  items: Array<{
+    itemId: string;
+    itemName: string;
+    baseUnit: string;
+    packageName: string;
+    packageQty: number;
+    price: number;
+    lastDay: string;
+    previousPrice: number | null;
+    previousPackageQty: number | null;
+    deliveries: number;
+    /** The last six prices paid, oldest first. */
+    history: Array<{ day: string; price: number; packageQty: number }>;
+    /** The cheapest last price any other supplier gave, per base unit. */
+    otherSupplier: string | null;
+    otherUnitPrice: number | null;
+  }>;
+  receipts: Array<{ id: string; receiptNo: string; receiptDate: string; invoiceNo: string | null; totalAmount: number; items: string | null }>;
+  /** The last six months, oldest first. `month` is YYYY-MM. */
+  months: Array<{ month: string; amount: number }>;
+  averageDays: number | null;
 }
 
 /** One purchase package of an item and how many base units it holds (Items v2). */
@@ -547,17 +576,17 @@ export const STORE_PO_STATUSES = [
 export type StorePoStatus = (typeof STORE_PO_STATUSES)[number];
 export const STORE_PO_STATUS_LABELS: Record<StorePoStatus, string> = {
   draft: 'Draft',
-  pending_approval: 'Pending approval',
+  pending_approval: 'Waiting for Admin',
   approved: 'Approved',
-  sent: 'Sent',
-  partially_received: 'Partially received',
-  received: 'Received',
+  sent: 'Sent to supplier',
+  partially_received: 'Partly arrived',
+  received: 'All arrived',
   closed: 'Closed',
   cancelled: 'Cancelled',
 };
 
 /** Workflow actions on a PO; partially_received/received come from Receiving. */
-export const STORE_PO_ACTIONS = ['submit', 'approve', 'send', 'cancel', 'short_close'] as const;
+export const STORE_PO_ACTIONS = ['approve', 'send', 'cancel', 'short_close'] as const;
 export type StorePoAction = (typeof STORE_PO_ACTIONS)[number];
 
 export interface StorePoLine {
@@ -571,6 +600,20 @@ export interface StorePoLine {
   expectedPrice: number;
   receivedQtyBase: number;
   lineTotal: number;
+  unit: string;
+}
+
+/** Base units of a line that have not arrived. */
+export const poMissing = (l: Pick<StorePoLine, 'qtyPackages' | 'packageQty' | 'receivedQtyBase'>): number =>
+  Math.max(0, Math.round((l.qtyPackages * l.packageQty - l.receivedQtyBase) * 1000) / 1000);
+
+/** Orders a delivery can be received against. */
+export const STORE_PO_OPEN: readonly StorePoStatus[] = ['approved', 'sent', 'partially_received'];
+
+export interface StorePurchaseOrderPage {
+  rows: StorePurchaseOrder[];
+  total: number;
+  counts: Partial<Record<StorePoStatus, number>>;
 }
 
 export interface StorePurchaseOrder {
@@ -588,9 +631,18 @@ export interface StorePurchaseOrder {
   createdByName: string | null;
   approvedByName: string | null;
   approvedAt: string | null;
+  sentAt: string | null;
+  sentByName: string | null;
+  createdBy: string | null;
   createdAt: string;
-  /** Present on a single PO fetch, not on the list. */
-  lines?: StorePoLine[];
+  supplierPhone: string | null;
+  supplierWhatsapp: string | null;
+  supplierAddress: string | null;
+  /** The approved Reorder it was made from. */
+  reorderId: string | null;
+  reorderNo: string | null;
+  lines: StorePoLine[];
+  receipts: Array<{ id: string; receiptNo: string; receiptDate: string; totalAmount: number; receivedByName: string | null }>;
 }
 
 export interface StoreItem {
@@ -1046,6 +1098,9 @@ export interface StorePlan {
   lastCountDate: string | null;
   pendingReorders: number;
   pendingCounts: number;
+  pendingPurchaseOrders: number;
+  /** Open orders whose delivery date is today or past. */
+  dueOrders: Array<{ id: string; poNo: string; supplierName: string; expectedDate: string }>;
 }
 
 /** What to do about an item: by days left, and by its low-stock level. */
@@ -1078,6 +1133,8 @@ interface StoreRequestBase {
 
 export interface StoreReorder extends StoreRequestBase {
   orderNo: string;
+  /** Made from it; cancelled ones are left out. */
+  purchaseOrders: Array<{ id: string; poNo: string }>;
   orderDate: string;
   note: string | null;
   totalAmount: number;

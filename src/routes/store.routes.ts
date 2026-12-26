@@ -36,12 +36,13 @@ import {
   StoreReorderInputSchema,
   StoreRequestDecisionSchema,
   StoreSettingsSchema,
-  StoreSupplierNameSchema,
+  StoreReorderToPoSchema,
   storeCan,
   type StoreAction,
   type StoreFeatureKey,
   type StoreDemandStatus,
   type StorePoStatus,
+  type StoreSupplierInput,
   type StoreQueryStatus,
   type StoreReportType,
 } from '../shared';
@@ -277,29 +278,38 @@ router.post('/price-requests', can('receive'), validate(StorePriceRequestInputSc
 
 // ── Receiving and stock ─────────────────────────────────────────────────────
 
-router.get('/suppliers', can('receive', 'view'), h(() => stock.listSuppliers()));
-router.post('/suppliers', can('receive'), validate(StoreSupplierNameSchema), h(async (req, res) => {
+router.get('/suppliers', can('receive', 'view'), h((req) => stock.listSuppliers(req.query['includeInactive'] === 'true')));
+// A name alone (typed while receiving) returns the supplier that already has it;
+// with any other detail it is a new supplier from the Suppliers page.
+router.post('/suppliers', can('receive', 'accounts'), validate(StoreSupplierInputSchema), h(async (req, res) => {
   res.status(201);
-  return stock.addSupplier(req.body.name, req.actor!);
+  const { name, ...details } = req.body as StoreSupplierInput;
+  return Object.keys(details).length ? catalog.saveSupplier(null, req.body, req.actor!) : stock.addSupplier(name, req.actor!);
 }));
+router.get('/suppliers/:id/history', requireFeature('suppliers'), can('receive', 'accounts'), h((req) => stock.supplierHistory(req.params['id']!)));
 router.put('/suppliers/:id', requireFeature('suppliers'), can('receive', 'accounts'), validate(StoreSupplierInputSchema), h((req) => catalog.saveSupplier(req.params['id']!, req.body, req.actor!)));
 
-// ── Purchase Orders (behind the `purchase_orders` feature) ───────────────────
-router.get('/purchase-orders', requireFeature('purchase_orders'), can('view'), h((req) => {
-  const s = str(req.query['status']);
+// ── Purchase orders ─────────────────────────────────────────────────────────
+
+router.get('/purchase-orders', requireFeature('purchase_orders'), can('receive'), h((req) => {
+  const supplierId = str(req.query['supplierId']);
+  if (supplierId && !UUID.test(supplierId)) throw Object.assign(new Error('supplierId must be a uuid'), { status: 400 });
   return po.listPurchaseOrders({
-    status: s && (STORE_PO_STATUSES as readonly string[]).includes(s) ? (s as StorePoStatus) : undefined,
-    search: str(req.query['search']),
-    limit: int(req.query['limit'], 50),
-    offset: int(req.query['offset'], 0),
+    statuses: (str(req.query['status']) ?? '').split(',').filter((x): x is StorePoStatus => (STORE_PO_STATUSES as readonly string[]).includes(x)),
+    supplierId,
+    limit: Math.min(200, Math.max(1, int(req.query['limit'], 50))),
+    offset: Math.max(0, int(req.query['offset'], 0)),
   });
 }));
-router.get('/purchase-orders/:id', requireFeature('purchase_orders'), can('view'), h((req) => po.getPurchaseOrder(req.params['id']!)));
-router.post('/purchase-orders', requireFeature('purchase_orders'), can('receive', 'accounts'), validate(StorePoInputSchema), h(async (req, res) => {
+router.get('/purchase-orders/:id', requireFeature('purchase_orders'), can('receive'), h((req) => po.getPurchaseOrder(req.params['id']!)));
+router.post('/purchase-orders', requireFeature('purchase_orders'), can('receive'), validate(StorePoInputSchema), h(async (req, res) => {
   res.status(201);
   return po.createPurchaseOrder(req.body, req.actor!);
 }));
-router.post('/purchase-orders/:id/action', requireFeature('purchase_orders'), can('receive', 'accounts'), validate(StorePoTransitionSchema), h((req) => po.transitionPurchaseOrder(req.params['id']!, req.body, req.actor!)));
+// Who may approve is decided by the database function: Admin only.
+router.post('/purchase-orders/:id/action', requireFeature('purchase_orders'), can('receive'), validate(StorePoTransitionSchema), h((req) => po.transitionPurchaseOrder(req.params['id']!, req.body, req.actor!)));
+router.post('/reorders/:id/purchase-orders', requireFeature('purchase_orders'), can('plan'), validate(StoreReorderToPoSchema), h((req) => po.fromReorder(req.params['id']!, req.body, req.actor!)));
+
 router.get('/receipts', can('view'), h(async (req) => {
   return stock.listReceipts({ from: day(req.query['from']), to: day(req.query['to']), search: str(req.query['search']), limit: int(req.query['limit'], 50), offset: int(req.query['offset'], 0) });
 }));

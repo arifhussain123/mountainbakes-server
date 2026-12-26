@@ -619,3 +619,122 @@ describe('reports, dashboard and Finance', () => {
     }
   });
 });
+
+describe('suppliers and purchase orders', () => {
+  let rice: Json; let salt: Json; let oil: Json; let s1: Json; let s2: Json;
+  const planOf = async (id: string) => (await ok('store', 'GET', '/plan')).items.find((x: Json) => x.itemId === id);
+  const stockOf = (id: string) => num(`select available_qty from store_items where id = $1`, [id]);
+  const act = (as: string, id: string, action: string, reason?: string) => call(as, 'POST', `/purchase-orders/${id}/action`, { action, reason });
+  const line = (i: Json, packages: number, price: number) => ({ itemId: i.id, packageName: 'Bag', packageQty: 50, packages, overridePrice: price });
+  const poLine = (i: Json, n: number, price: number) => ({ itemId: i.id, packageName: 'Bag', packageQty: 50, qtyPackages: n, expectedPrice: price });
+  const deliver = (s: Json, lines: Json[], extra: Json = {}) =>
+    ({ receiptDate: today, supplierId: s.id, confirmDuplicate: true, clientRequestId: randomUUID(), lines, ...extra });
+
+  before(async () => {
+    rice = await ok('admin', 'POST', '/items', item('PO-1', 'Order Rice', { purchaseUnit: 'Bag', conversionQty: 50 }));
+    salt = await ok('admin', 'POST', '/items', item('PO-2', 'Order Salt', { purchaseUnit: 'Bag', conversionQty: 50 }));
+    oil = await ok('admin', 'POST', '/items', item('PO-3', 'Order Oil', { purchaseUnit: 'Bag', conversionQty: 50 }));
+    s1 = await ok('store', 'POST', '/suppliers', { name: 'Order House One', phone: '051-111', address: 'Raja Bazar', leadTimeDays: 2 });
+    s2 = await ok('store', 'POST', '/suppliers', { name: 'Order House Two' });
+  });
+
+  test('a supplier keeps every detail, has one name, and can be switched off and on', async () => {
+    assert.deepEqual([s1.phone, s1.address, s1.leadTimeDays], ['051-111', 'Raja Bazar', 2]);
+    assert.equal((await call('store', 'POST', '/suppliers', { name: 'order house ONE', phone: '1' })).status, 409);
+    assert.equal((await call('store', 'PUT', `/suppliers/${s2.id}`, { name: 'Order House One' })).status, 409);
+    assert.equal((await call('fin', 'PUT', `/suppliers/${s2.id}`, { name: 'X' })).status, 403);
+    await ok('store', 'PUT', `/suppliers/${s2.id}`, { name: 'Order House Two', isActive: false });
+    assert.equal((await ok('store', 'GET', '/suppliers')).some((s: Json) => s.id === s2.id), false);
+    assert.equal((await ok('store', 'GET', '/suppliers?includeInactive=true')).find((s: Json) => s.id === s2.id).isActive, false);
+    assert.equal((await call('store', 'POST', '/purchase-orders', { supplierId: s2.id, lines: [poLine(rice, 1, 1)] })).status, 404);
+    await ok('store', 'PUT', `/suppliers/${s2.id}`, { name: 'Order House Two', isActive: true });
+  });
+
+  test('history: price now and before, the total, and what another supplier charges', async () => {
+    await ok('store', 'POST', '/receipts', deliver(s1, [line(rice, 1, 5000)]));
+    await ok('store', 'POST', '/receipts', deliver(s1, [line(rice, 2, 5500)]));
+    await ok('store', 'POST', '/receipts', deliver(s2, [line(rice, 1, 5200)]));
+    // An older receipt that carries only the supplier's name still counts.
+    await ok('store', 'POST', '/receipts', { receiptDate: today, supplierName: 'ORDER house one', confirmDuplicate: true, lines: [line(salt, 1, 1000)] });
+    const x = await ok('store', 'GET', `/suppliers/${s1.id}/history`);
+    const r = x.items.find((i: Json) => i.itemId === rice.id);
+    assert.deepEqual([r.price, r.previousPrice, r.deliveries, r.otherSupplier, r.otherUnitPrice], [5500, 5000, 2, 'Order House Two', 104]);
+    assert.deepEqual(r.history.map((h: Json) => h.price), [5000, 5500], 'oldest first');
+    assert.equal(x.receipts.length, 3);
+    assert.equal(x.months.length, 6);
+    assert.equal(x.months[5].amount, 17000);
+    const row = (await ok('store', 'GET', '/suppliers')).find((s: Json) => s.id === s1.id);
+    assert.deepEqual([row.deliveries, row.totalAmount, row.lastDelivery, row.openOrders], [3, 17000, today, 0]);
+    assert.equal((await call('fin', 'GET', `/suppliers/${s1.id}/history`)).status, 403);
+    assert.equal((await call('store', 'GET', `/suppliers/${randomUUID()}/history`)).status, 404);
+  });
+
+  test('an approved order becomes one purchase order per supplier, once, and is not counted twice', async () => {
+    const o = await ok('store', 'POST', '/reorders', { lines: [{ itemId: rice.id, packages: 4 }, { itemId: salt.id, packages: 2 }, { itemId: oil.id, packages: 1 }] });
+    const body = { lines: [{ itemId: rice.id, supplierId: s1.id }, { itemId: salt.id, supplierId: s2.id }, { itemId: oil.id, supplierId: s1.id }] };
+    assert.equal((await call('store', 'POST', `/reorders/${o.id}/purchase-orders`, body)).status, 409, 'not approved yet');
+    await ok('admin', 'POST', `/reorders/${o.id}/decision`, { decision: 'approved' });
+    assert.equal((await call('store', 'POST', `/reorders/${o.id}/purchase-orders`, { lines: body.lines.slice(0, 2) })).status, 400, 'every item needs a supplier');
+    const before = (await planOf(rice.id)).onOrderQty;
+    assert.equal(before, 200);
+    const done = await ok('store', 'POST', `/reorders/${o.id}/purchase-orders`, body);
+    assert.equal(done.purchaseOrders.length, 2);
+    assert.equal((await planOf(rice.id)).onOrderQty, 200);
+    assert.equal((await call('store', 'POST', `/reorders/${o.id}/purchase-orders`, body)).status, 409, 'only once');
+    const po = await ok('store', 'GET', `/purchase-orders/${done.purchaseOrders[0].id}`);
+    assert.deepEqual([po.status, po.supplierName, po.reorderNo, po.lines.length, po.totalAmount], ['approved', 'Order House One', o.orderNo, 2, 4 * 5200]);
+    for (const p of done.purchaseOrders) assert.equal((await act('store', p.id, 'cancel', 'Test over')).status, 200);
+    assert.equal((await ok('store', 'GET', '/reorders')).rows.find((r: Json) => r.id === o.id).purchaseOrders.length, 0);
+  });
+
+  test('an order the Store writes waits for Admin; only Admin approves; it moves no stock', async () => {
+    const was = await stockOf(rice.id);
+    const body = { supplierId: s1.id, expectedDate: today, clientRequestId: randomUUID(), lines: [poLine(rice, 3, 5500), poLine(salt, 2, 1000)] };
+    const p = await ok('store', 'POST', '/purchase-orders', body);
+    assert.match(p.poNo, /^PO-\d{6}$/);
+    assert.deepEqual([p.status, p.totalAmount], ['pending_approval', 18500]);
+    assert.equal((await ok('store', 'POST', '/purchase-orders', body)).id, p.id, 'a retry is the same order');
+    assert.equal((await act('store', p.id, 'approve')).status, 409);
+    assert.equal((await act('store', p.id, 'send')).status, 409);
+    assert.equal((await act('fin', p.id, 'approve')).status, 403);
+    assert.equal((await call('store', 'POST', '/receipts', deliver(s1, [line(rice, 1, 5500)], { poId: p.id }))).status, 409, 'not approved');
+    assert.equal((await act('admin', p.id, 'approve')).status, 200);
+    assert.equal((await act('store', p.id, 'send')).status, 200);
+    assert.equal(await stockOf(rice.id), was);
+    assert.equal((await ok('store', 'GET', '/plan')).dueOrders.some((d: Json) => d.id === p.id), true);
+    const list = await ok('store', 'GET', `/purchase-orders?status=approved,sent&supplierId=${s1.id}`);
+    assert.deepEqual([list.total, list.counts.sent], [1, 1]);
+    assert.equal((await call('store', 'POST', '/purchase-orders', { supplierId: s1.id, lines: [poLine(rice, 1.5, 1)] })).status, 400);
+
+    // Part of it, twice sent: counted once.
+    const part = deliver(s1, [line(rice, 2, 5600)], { poId: p.id });
+    assert.equal((await call('store', 'POST', '/receipts', deliver(s2, [line(rice, 2, 5600)], { poId: p.id }))).status, 409, 'another supplier');
+    assert.equal((await call('store', 'POST', '/receipts', deliver(s1, [line(oil, 1, 10)], { poId: p.id }))).status, 409, 'not on the order');
+    assert.equal(await stockOf(oil.id), 0, 'a refused delivery leaves nothing');
+    const rc = await ok('store', 'POST', '/receipts', part);
+    assert.equal((await ok('store', 'POST', '/receipts', part)).id, rc.id);
+    let now = await ok('store', 'GET', `/purchase-orders/${p.id}`);
+    assert.deepEqual([now.status, now.lines[0].receivedQtyBase, now.receipts.length], ['partially_received', 100, 1]);
+    assert.equal(await stockOf(rice.id), was + 100);
+    assert.equal((await planOf(rice.id)).onOrderQty, 50);
+    assert.equal((await act('store', p.id, 'cancel', 'late')).status, 409, 'part of it is here');
+    await ok('store', 'POST', '/receipts', deliver(s1, [line(rice, 1, 5600), line(salt, 2, 1000)], { poId: p.id }));
+    now = await ok('store', 'GET', `/purchase-orders/${p.id}`);
+    assert.deepEqual([now.status, now.receipts.length], ['received', 2]);
+    assert.equal((await planOf(rice.id)).onOrderQty, 0);
+    assert.equal((await call('store', 'POST', '/receipts', deliver(s1, [line(rice, 1, 5600)], { poId: p.id }))).status, 409, 'complete');
+    assert.equal((await ok('store', 'GET', `/suppliers/${s1.id}/history`)).averageDays, 0);
+  });
+
+  test('closing the rest and cancelling need a reason; an Admin order is approved at once', async () => {
+    const p = await ok('admin', 'POST', '/purchase-orders', { supplierId: s1.id, lines: [poLine(rice, 3, 5500)] });
+    assert.equal(p.status, 'approved');
+    await ok('store', 'POST', '/receipts', deliver(s1, [line(rice, 1, 5500)], { poId: p.id }));
+    assert.equal((await act('store', p.id, 'short_close')).status, 400);
+    assert.equal((await act('store', p.id, 'short_close', 'Supplier has no more')).body.status, 'closed');
+    assert.equal((await planOf(rice.id)).onOrderQty, 0, 'the rest is no longer coming');
+    const q = await ok('store', 'POST', '/purchase-orders', { supplierId: s1.id, lines: [poLine(rice, 1, 5500)] });
+    assert.equal((await act('store', q.id, 'cancel')).status, 400);
+    assert.equal((await act('store', q.id, 'cancel', 'Not needed')).body.status, 'cancelled');
+  });
+});

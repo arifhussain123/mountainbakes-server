@@ -2,6 +2,17 @@
  "foreignKeys": [
   {
    "columns": [
+    "attachment_id"
+   ],
+   "name": "attachment_revisions_attachment_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "attachments",
+   "table": "attachment_revisions"
+  },
+  {
+   "columns": [
     "uploaded_by"
    ],
    "name": "attachments_uploaded_by_fkey",
@@ -76,6 +87,28 @@
    ],
    "refTable": "backup_jobs",
    "table": "backup_restore_tests"
+  },
+  {
+   "columns": [
+    "branch_id"
+   ],
+   "name": "branch_account_adjustments_branch_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "branches",
+   "table": "branch_account_adjustments"
+  },
+  {
+   "columns": [
+    "reversal_of"
+   ],
+   "name": "branch_account_adjustments_reversal_of_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "branch_account_adjustments",
+   "table": "branch_account_adjustments"
   },
   {
    "columns": [
@@ -266,6 +299,17 @@
   },
   {
    "columns": [
+    "forwarded_by"
+   ],
+   "name": "cash_transfers_forwarded_by_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "users",
+   "table": "cash_transfers"
+  },
+  {
+   "columns": [
     "ledger_entry_id"
    ],
    "name": "cash_transfers_ledger_entry_id_fkey",
@@ -273,6 +317,17 @@
     "id"
    ],
    "refTable": "ledger_entries",
+   "table": "cash_transfers"
+  },
+  {
+   "columns": [
+    "resubmitted_by"
+   ],
+   "name": "cash_transfers_resubmitted_by_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "users",
    "table": "cash_transfers"
   },
   {
@@ -1146,6 +1201,39 @@
   },
   {
    "columns": [
+    "rejected_by"
+   ],
+   "name": "finance_transactions_rejected_by_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "users",
+   "table": "finance_transactions"
+  },
+  {
+   "columns": [
+    "submitted_by"
+   ],
+   "name": "finance_transactions_submitted_by_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "users",
+   "table": "finance_transactions"
+  },
+  {
+   "columns": [
+    "updated_by"
+   ],
+   "name": "finance_transactions_updated_by_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "users",
+   "table": "finance_transactions"
+  },
+  {
+   "columns": [
     "branch_id"
    ],
    "name": "geofence_logs_branch_id_fkey",
@@ -1168,17 +1256,6 @@
   },
   {
    "columns": [
-    "item_id"
-   ],
-   "name": "ingredient_stock_item_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "purchase_items",
-   "table": "ingredient_stock"
-  },
-  {
-   "columns": [
     "created_by"
    ],
    "name": "ingredient_stock_movements_created_by_fkey",
@@ -1198,6 +1275,17 @@
    ],
    "refTable": "purchase_items",
    "table": "ingredient_stock_movements"
+  },
+  {
+   "columns": [
+    "item_id"
+   ],
+   "name": "ingredient_stock_item_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "purchase_items",
+   "table": "ingredient_stock"
   },
   {
    "columns": [
@@ -1696,6 +1784,17 @@
   },
   {
    "columns": [
+    "production_order_id"
+   ],
+   "name": "production_order_share_snapshots_production_order_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "production_orders",
+   "table": "production_order_share_snapshots"
+  },
+  {
+   "columns": [
     "approved_by"
    ],
    "name": "production_orders_approved_by_fkey",
@@ -1806,17 +1905,6 @@
   },
   {
    "columns": [
-    "product_id"
-   ],
-   "name": "production_stock_product_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "products",
-   "table": "production_stock"
-  },
-  {
-   "columns": [
     "branch_id"
    ],
    "name": "production_stock_history_branch_id_fkey",
@@ -1858,6 +1946,17 @@
    ],
    "refTable": "production_orders",
    "table": "production_stock_history"
+  },
+  {
+   "columns": [
+    "product_id"
+   ],
+   "name": "production_stock_product_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "products",
+   "table": "production_stock"
   },
   {
    "columns": [
@@ -2268,17 +2367,6 @@
   },
   {
    "columns": [
-    "product_id"
-   ],
-   "name": "return_stock_product_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "products",
-   "table": "return_stock"
-  },
-  {
-   "columns": [
     "branch_id"
    ],
    "name": "return_stock_history_branch_id_fkey",
@@ -2320,6 +2408,17 @@
    ],
    "refTable": "production_returns",
    "table": "return_stock_history"
+  },
+  {
+   "columns": [
+    "product_id"
+   ],
+   "name": "return_stock_product_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "products",
+   "table": "return_stock"
   },
   {
    "columns": [
@@ -2512,28 +2611,6 @@
    "columns": [
     "branch_id"
    ],
-   "name": "stock_branch_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "branches",
-   "table": "stock"
-  },
-  {
-   "columns": [
-    "product_id"
-   ],
-   "name": "stock_product_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "products",
-   "table": "stock"
-  },
-  {
-   "columns": [
-    "branch_id"
-   ],
    "name": "stock_audit_log_branch_id_fkey",
    "refColumns": [
     "id"
@@ -2584,6 +2661,897 @@
    ],
    "refTable": "products",
    "table": "stock_history"
+  },
+  {
+   "columns": [
+    "branch_id"
+   ],
+   "name": "stock_branch_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "branches",
+   "table": "stock"
+  },
+  {
+   "columns": [
+    "product_id"
+   ],
+   "name": "stock_product_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "products",
+   "table": "stock"
+  },
+  {
+   "columns": [
+    "created_by"
+   ],
+   "name": "store_accounts_created_by_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "users",
+   "table": "store_accounts"
+  },
+  {
+   "columns": [
+    "store_id"
+   ],
+   "name": "store_accounts_store_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_departments",
+   "table": "store_accounts"
+  },
+  {
+   "columns": [
+    "user_id"
+   ],
+   "name": "store_accounts_user_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "users",
+   "table": "store_accounts"
+  },
+  {
+   "columns": [
+    "created_by"
+   ],
+   "name": "store_adjustments_created_by_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "users",
+   "table": "store_adjustments"
+  },
+  {
+   "columns": [
+    "item_id"
+   ],
+   "name": "store_adjustments_item_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_items",
+   "table": "store_adjustments"
+  },
+  {
+   "columns": [
+    "actor_id"
+   ],
+   "name": "store_audit_events_actor_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "users",
+   "table": "store_audit_events"
+  },
+  {
+   "columns": [
+    "adjustment_id"
+   ],
+   "name": "store_batch_allocations_adjustment_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_adjustments",
+   "table": "store_batch_allocations"
+  },
+  {
+   "columns": [
+    "batch_id"
+   ],
+   "name": "store_batch_allocations_batch_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_batches",
+   "table": "store_batch_allocations"
+  },
+  {
+   "columns": [
+    "issue_item_id"
+   ],
+   "name": "store_batch_allocations_issue_item_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_issue_items",
+   "table": "store_batch_allocations"
+  },
+  {
+   "columns": [
+    "item_id"
+   ],
+   "name": "store_batch_allocations_item_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_items",
+   "table": "store_batch_allocations"
+  },
+  {
+   "columns": [
+    "item_id"
+   ],
+   "name": "store_batches_item_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_items",
+   "table": "store_batches"
+  },
+  {
+   "columns": [
+    "price_id"
+   ],
+   "name": "store_batches_price_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_item_prices",
+   "table": "store_batches"
+  },
+  {
+   "columns": [
+    "receipt_id"
+   ],
+   "name": "store_batches_receipt_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_receipts",
+   "table": "store_batches"
+  },
+  {
+   "columns": [
+    "adjustment_id"
+   ],
+   "name": "store_count_items_adjustment_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_adjustments",
+   "table": "store_count_items"
+  },
+  {
+   "columns": [
+    "count_id"
+   ],
+   "name": "store_count_items_count_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_counts",
+   "table": "store_count_items"
+  },
+  {
+   "columns": [
+    "item_id"
+   ],
+   "name": "store_count_items_item_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_items",
+   "table": "store_count_items"
+  },
+  {
+   "columns": [
+    "created_by"
+   ],
+   "name": "store_counts_created_by_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "users",
+   "table": "store_counts"
+  },
+  {
+   "columns": [
+    "decided_by"
+   ],
+   "name": "store_counts_decided_by_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "users",
+   "table": "store_counts"
+  },
+  {
+   "columns": [
+    "store_id"
+   ],
+   "name": "store_counts_store_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_departments",
+   "table": "store_counts"
+  },
+  {
+   "columns": [
+    "decided_by"
+   ],
+   "name": "store_demand_items_decided_by_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "users",
+   "table": "store_demand_items"
+  },
+  {
+   "columns": [
+    "demand_id"
+   ],
+   "name": "store_demand_items_demand_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_demands",
+   "table": "store_demand_items"
+  },
+  {
+   "columns": [
+    "item_id"
+   ],
+   "name": "store_demand_items_item_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_items",
+   "table": "store_demand_items"
+  },
+  {
+   "columns": [
+    "cancelled_by"
+   ],
+   "name": "store_demands_cancelled_by_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "users",
+   "table": "store_demands"
+  },
+  {
+   "columns": [
+    "requested_by"
+   ],
+   "name": "store_demands_requested_by_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "users",
+   "table": "store_demands"
+  },
+  {
+   "columns": [
+    "store_id"
+   ],
+   "name": "store_demands_store_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_departments",
+   "table": "store_demands"
+  },
+  {
+   "columns": [
+    "store_id"
+   ],
+   "name": "store_features_store_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_departments",
+   "table": "store_features"
+  },
+  {
+   "columns": [
+    "updated_by"
+   ],
+   "name": "store_features_updated_by_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "users",
+   "table": "store_features"
+  },
+  {
+   "columns": [
+    "demand_item_id"
+   ],
+   "name": "store_issue_items_demand_item_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_demand_items",
+   "table": "store_issue_items"
+  },
+  {
+   "columns": [
+    "issue_id"
+   ],
+   "name": "store_issue_items_issue_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_issues",
+   "table": "store_issue_items"
+  },
+  {
+   "columns": [
+    "item_id"
+   ],
+   "name": "store_issue_items_item_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_items",
+   "table": "store_issue_items"
+  },
+  {
+   "columns": [
+    "confirmed_by"
+   ],
+   "name": "store_issues_confirmed_by_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "users",
+   "table": "store_issues"
+  },
+  {
+   "columns": [
+    "demand_id"
+   ],
+   "name": "store_issues_demand_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_demands",
+   "table": "store_issues"
+  },
+  {
+   "columns": [
+    "issued_by"
+   ],
+   "name": "store_issues_issued_by_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "users",
+   "table": "store_issues"
+  },
+  {
+   "columns": [
+    "store_id"
+   ],
+   "name": "store_issues_store_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_departments",
+   "table": "store_issues"
+  },
+  {
+   "columns": [
+    "item_id"
+   ],
+   "name": "store_item_barcodes_item_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_items",
+   "table": "store_item_barcodes"
+  },
+  {
+   "columns": [
+    "package_id"
+   ],
+   "name": "store_item_barcodes_package_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_item_packages",
+   "table": "store_item_barcodes"
+  },
+  {
+   "columns": [
+    "item_id"
+   ],
+   "name": "store_item_packages_item_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_items",
+   "table": "store_item_packages"
+  },
+  {
+   "columns": [
+    "created_by"
+   ],
+   "name": "store_item_prices_created_by_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "users",
+   "table": "store_item_prices"
+  },
+  {
+   "columns": [
+    "deactivated_by"
+   ],
+   "name": "store_item_prices_deactivated_by_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "users",
+   "table": "store_item_prices"
+  },
+  {
+   "columns": [
+    "item_id"
+   ],
+   "name": "store_item_prices_item_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_items",
+   "table": "store_item_prices"
+  },
+  {
+   "columns": [
+    "created_by"
+   ],
+   "name": "store_items_created_by_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "users",
+   "table": "store_items"
+  },
+  {
+   "columns": [
+    "preferred_supplier_id"
+   ],
+   "name": "store_items_preferred_supplier_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "suppliers",
+   "table": "store_items"
+  },
+  {
+   "columns": [
+    "purchase_item_id"
+   ],
+   "name": "store_items_purchase_item_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "purchase_items",
+   "table": "store_items"
+  },
+  {
+   "columns": [
+    "adjustment_id"
+   ],
+   "name": "store_movements_adjustment_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_adjustments",
+   "table": "store_movements"
+  },
+  {
+   "columns": [
+    "batch_id"
+   ],
+   "name": "store_movements_batch_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_batches",
+   "table": "store_movements"
+  },
+  {
+   "columns": [
+    "created_by"
+   ],
+   "name": "store_movements_created_by_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "users",
+   "table": "store_movements"
+  },
+  {
+   "columns": [
+    "demand_id"
+   ],
+   "name": "store_movements_demand_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_demands",
+   "table": "store_movements"
+  },
+  {
+   "columns": [
+    "issue_id"
+   ],
+   "name": "store_movements_issue_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_issues",
+   "table": "store_movements"
+  },
+  {
+   "columns": [
+    "item_id"
+   ],
+   "name": "store_movements_item_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_items",
+   "table": "store_movements"
+  },
+  {
+   "columns": [
+    "receipt_id"
+   ],
+   "name": "store_movements_receipt_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_receipts",
+   "table": "store_movements"
+  },
+  {
+   "columns": [
+    "item_id"
+   ],
+   "name": "store_price_requests_item_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_items",
+   "table": "store_price_requests"
+  },
+  {
+   "columns": [
+    "requested_by"
+   ],
+   "name": "store_price_requests_requested_by_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "users",
+   "table": "store_price_requests"
+  },
+  {
+   "columns": [
+    "resolved_by"
+   ],
+   "name": "store_price_requests_resolved_by_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "users",
+   "table": "store_price_requests"
+  },
+  {
+   "columns": [
+    "resolved_price_id"
+   ],
+   "name": "store_price_requests_resolved_price_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_item_prices",
+   "table": "store_price_requests"
+  },
+  {
+   "columns": [
+    "store_id"
+   ],
+   "name": "store_price_requests_store_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_departments",
+   "table": "store_price_requests"
+  },
+  {
+   "columns": [
+    "item_id"
+   ],
+   "name": "store_purchase_order_lines_item_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_items",
+   "table": "store_purchase_order_lines"
+  },
+  {
+   "columns": [
+    "po_id"
+   ],
+   "name": "store_purchase_order_lines_po_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_purchase_orders",
+   "table": "store_purchase_order_lines"
+  },
+  {
+   "columns": [
+    "approved_by"
+   ],
+   "name": "store_purchase_orders_approved_by_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "users",
+   "table": "store_purchase_orders"
+  },
+  {
+   "columns": [
+    "created_by"
+   ],
+   "name": "store_purchase_orders_created_by_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "users",
+   "table": "store_purchase_orders"
+  },
+  {
+   "columns": [
+    "reorder_id"
+   ],
+   "name": "store_purchase_orders_reorder_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_reorders",
+   "table": "store_purchase_orders"
+  },
+  {
+   "columns": [
+    "store_id"
+   ],
+   "name": "store_purchase_orders_store_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_departments",
+   "table": "store_purchase_orders"
+  },
+  {
+   "columns": [
+    "supplier_id"
+   ],
+   "name": "store_purchase_orders_supplier_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "suppliers",
+   "table": "store_purchase_orders"
+  },
+  {
+   "columns": [
+    "archived_by"
+   ],
+   "name": "store_queries_archived_by_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "users",
+   "table": "store_queries"
+  },
+  {
+   "columns": [
+    "raised_by"
+   ],
+   "name": "store_queries_raised_by_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "users",
+   "table": "store_queries"
+  },
+  {
+   "columns": [
+    "related_demand_id"
+   ],
+   "name": "store_queries_related_demand_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_demands",
+   "table": "store_queries"
+  },
+  {
+   "columns": [
+    "related_issue_id"
+   ],
+   "name": "store_queries_related_issue_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_issues",
+   "table": "store_queries"
+  },
+  {
+   "columns": [
+    "related_receipt_id"
+   ],
+   "name": "store_queries_related_receipt_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_receipts",
+   "table": "store_queries"
+  },
+  {
+   "columns": [
+    "author_id"
+   ],
+   "name": "store_query_messages_author_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "users",
+   "table": "store_query_messages"
+  },
+  {
+   "columns": [
+    "query_id"
+   ],
+   "name": "store_query_messages_query_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_queries",
+   "table": "store_query_messages"
+  },
+  {
+   "columns": [
+    "po_id"
+   ],
+   "name": "store_receipts_po_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_purchase_orders",
+   "table": "store_receipts"
+  },
+  {
+   "columns": [
+    "received_by"
+   ],
+   "name": "store_receipts_received_by_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "users",
+   "table": "store_receipts"
+  },
+  {
+   "columns": [
+    "store_id"
+   ],
+   "name": "store_receipts_store_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_departments",
+   "table": "store_receipts"
+  },
+  {
+   "columns": [
+    "supplier_id"
+   ],
+   "name": "store_receipts_supplier_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "suppliers",
+   "table": "store_receipts"
+  },
+  {
+   "columns": [
+    "item_id"
+   ],
+   "name": "store_reorder_items_item_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_items",
+   "table": "store_reorder_items"
+  },
+  {
+   "columns": [
+    "order_id"
+   ],
+   "name": "store_reorder_items_order_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_reorders",
+   "table": "store_reorder_items"
+  },
+  {
+   "columns": [
+    "created_by"
+   ],
+   "name": "store_reorders_created_by_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "users",
+   "table": "store_reorders"
+  },
+  {
+   "columns": [
+    "decided_by"
+   ],
+   "name": "store_reorders_decided_by_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "users",
+   "table": "store_reorders"
+  },
+  {
+   "columns": [
+    "store_id"
+   ],
+   "name": "store_reorders_store_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "store_departments",
+   "table": "store_reorders"
+  },
+  {
+   "columns": [
+    "supplier_id"
+   ],
+   "name": "store_supplier_name_map_supplier_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "suppliers",
+   "table": "store_supplier_name_map"
   },
   {
    "columns": [
@@ -2914,710 +3882,6 @@
    ],
    "refTable": "whatsapp_messages",
    "table": "whatsapp_outbox"
-  },
-  {
-   "columns": [
-    "resubmitted_by"
-   ],
-   "name": "cash_transfers_resubmitted_by_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "users",
-   "table": "cash_transfers"
-  },
-  {
-   "columns": [
-    "forwarded_by"
-   ],
-   "name": "cash_transfers_forwarded_by_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "users",
-   "table": "cash_transfers"
-  },
-  {
-   "columns": [
-    "rejected_by"
-   ],
-   "name": "finance_transactions_rejected_by_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "users",
-   "table": "finance_transactions"
-  },
-  {
-   "columns": [
-    "submitted_by"
-   ],
-   "name": "finance_transactions_submitted_by_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "users",
-   "table": "finance_transactions"
-  },
-  {
-   "columns": [
-    "updated_by"
-   ],
-   "name": "finance_transactions_updated_by_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "users",
-   "table": "finance_transactions"
-  },
-  {
-   "columns": [
-    "created_by"
-   ],
-   "name": "store_accounts_created_by_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "users",
-   "table": "store_accounts"
-  },
-  {
-   "columns": [
-    "store_id"
-   ],
-   "name": "store_accounts_store_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "store_departments",
-   "table": "store_accounts"
-  },
-  {
-   "columns": [
-    "user_id"
-   ],
-   "name": "store_accounts_user_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "users",
-   "table": "store_accounts"
-  },
-  {
-   "columns": [
-    "created_by"
-   ],
-   "name": "store_adjustments_created_by_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "users",
-   "table": "store_adjustments"
-  },
-  {
-   "columns": [
-    "item_id"
-   ],
-   "name": "store_adjustments_item_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "store_items",
-   "table": "store_adjustments"
-  },
-  {
-   "columns": [
-    "actor_id"
-   ],
-   "name": "store_audit_events_actor_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "users",
-   "table": "store_audit_events"
-  },
-  {
-   "columns": [
-    "adjustment_id"
-   ],
-   "name": "store_batch_allocations_adjustment_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "store_adjustments",
-   "table": "store_batch_allocations"
-  },
-  {
-   "columns": [
-    "batch_id"
-   ],
-   "name": "store_batch_allocations_batch_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "store_batches",
-   "table": "store_batch_allocations"
-  },
-  {
-   "columns": [
-    "issue_item_id"
-   ],
-   "name": "store_batch_allocations_issue_item_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "store_issue_items",
-   "table": "store_batch_allocations"
-  },
-  {
-   "columns": [
-    "item_id"
-   ],
-   "name": "store_batch_allocations_item_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "store_items",
-   "table": "store_batch_allocations"
-  },
-  {
-   "columns": [
-    "item_id"
-   ],
-   "name": "store_batches_item_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "store_items",
-   "table": "store_batches"
-  },
-  {
-   "columns": [
-    "price_id"
-   ],
-   "name": "store_batches_price_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "store_item_prices",
-   "table": "store_batches"
-  },
-  {
-   "columns": [
-    "receipt_id"
-   ],
-   "name": "store_batches_receipt_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "store_receipts",
-   "table": "store_batches"
-  },
-  {
-   "columns": [
-    "decided_by"
-   ],
-   "name": "store_demand_items_decided_by_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "users",
-   "table": "store_demand_items"
-  },
-  {
-   "columns": [
-    "demand_id"
-   ],
-   "name": "store_demand_items_demand_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "store_demands",
-   "table": "store_demand_items"
-  },
-  {
-   "columns": [
-    "item_id"
-   ],
-   "name": "store_demand_items_item_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "store_items",
-   "table": "store_demand_items"
-  },
-  {
-   "columns": [
-    "cancelled_by"
-   ],
-   "name": "store_demands_cancelled_by_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "users",
-   "table": "store_demands"
-  },
-  {
-   "columns": [
-    "requested_by"
-   ],
-   "name": "store_demands_requested_by_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "users",
-   "table": "store_demands"
-  },
-  {
-   "columns": [
-    "store_id"
-   ],
-   "name": "store_demands_store_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "store_departments",
-   "table": "store_demands"
-  },
-  {
-   "columns": [
-    "demand_item_id"
-   ],
-   "name": "store_issue_items_demand_item_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "store_demand_items",
-   "table": "store_issue_items"
-  },
-  {
-   "columns": [
-    "issue_id"
-   ],
-   "name": "store_issue_items_issue_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "store_issues",
-   "table": "store_issue_items"
-  },
-  {
-   "columns": [
-    "item_id"
-   ],
-   "name": "store_issue_items_item_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "store_items",
-   "table": "store_issue_items"
-  },
-  {
-   "columns": [
-    "confirmed_by"
-   ],
-   "name": "store_issues_confirmed_by_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "users",
-   "table": "store_issues"
-  },
-  {
-   "columns": [
-    "demand_id"
-   ],
-   "name": "store_issues_demand_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "store_demands",
-   "table": "store_issues"
-  },
-  {
-   "columns": [
-    "issued_by"
-   ],
-   "name": "store_issues_issued_by_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "users",
-   "table": "store_issues"
-  },
-  {
-   "columns": [
-    "store_id"
-   ],
-   "name": "store_issues_store_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "store_departments",
-   "table": "store_issues"
-  },
-  {
-   "columns": [
-    "created_by"
-   ],
-   "name": "store_item_prices_created_by_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "users",
-   "table": "store_item_prices"
-  },
-  {
-   "columns": [
-    "deactivated_by"
-   ],
-   "name": "store_item_prices_deactivated_by_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "users",
-   "table": "store_item_prices"
-  },
-  {
-   "columns": [
-    "item_id"
-   ],
-   "name": "store_item_prices_item_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "store_items",
-   "table": "store_item_prices"
-  },
-  {
-   "columns": [
-    "created_by"
-   ],
-   "name": "store_items_created_by_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "users",
-   "table": "store_items"
-  },
-  {
-   "columns": [
-    "purchase_item_id"
-   ],
-   "name": "store_items_purchase_item_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "purchase_items",
-   "table": "store_items"
-  },
-  {
-   "columns": [
-    "adjustment_id"
-   ],
-   "name": "store_movements_adjustment_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "store_adjustments",
-   "table": "store_movements"
-  },
-  {
-   "columns": [
-    "batch_id"
-   ],
-   "name": "store_movements_batch_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "store_batches",
-   "table": "store_movements"
-  },
-  {
-   "columns": [
-    "created_by"
-   ],
-   "name": "store_movements_created_by_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "users",
-   "table": "store_movements"
-  },
-  {
-   "columns": [
-    "demand_id"
-   ],
-   "name": "store_movements_demand_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "store_demands",
-   "table": "store_movements"
-  },
-  {
-   "columns": [
-    "issue_id"
-   ],
-   "name": "store_movements_issue_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "store_issues",
-   "table": "store_movements"
-  },
-  {
-   "columns": [
-    "item_id"
-   ],
-   "name": "store_movements_item_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "store_items",
-   "table": "store_movements"
-  },
-  {
-   "columns": [
-    "receipt_id"
-   ],
-   "name": "store_movements_receipt_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "store_receipts",
-   "table": "store_movements"
-  },
-  {
-   "columns": [
-    "archived_by"
-   ],
-   "name": "store_queries_archived_by_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "users",
-   "table": "store_queries"
-  },
-  {
-   "columns": [
-    "raised_by"
-   ],
-   "name": "store_queries_raised_by_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "users",
-   "table": "store_queries"
-  },
-  {
-   "columns": [
-    "related_demand_id"
-   ],
-   "name": "store_queries_related_demand_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "store_demands",
-   "table": "store_queries"
-  },
-  {
-   "columns": [
-    "related_issue_id"
-   ],
-   "name": "store_queries_related_issue_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "store_issues",
-   "table": "store_queries"
-  },
-  {
-   "columns": [
-    "related_receipt_id"
-   ],
-   "name": "store_queries_related_receipt_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "store_receipts",
-   "table": "store_queries"
-  },
-  {
-   "columns": [
-    "author_id"
-   ],
-   "name": "store_query_messages_author_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "users",
-   "table": "store_query_messages"
-  },
-  {
-   "columns": [
-    "query_id"
-   ],
-   "name": "store_query_messages_query_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "store_queries",
-   "table": "store_query_messages"
-  },
-  {
-   "columns": [
-    "received_by"
-   ],
-   "name": "store_receipts_received_by_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "users",
-   "table": "store_receipts"
-  },
-  {
-   "columns": [
-    "store_id"
-   ],
-   "name": "store_receipts_store_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "store_departments",
-   "table": "store_receipts"
-  },
-  {
-   "columns": [
-    "supplier_id"
-   ],
-   "name": "store_receipts_supplier_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "suppliers",
-   "table": "store_receipts"
-  },
-  {
-   "columns": [
-    "adjustment_id"
-   ],
-   "name": "store_count_items_adjustment_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "store_adjustments",
-   "table": "store_count_items"
-  },
-  {
-   "columns": [
-    "count_id"
-   ],
-   "name": "store_count_items_count_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "store_counts",
-   "table": "store_count_items"
-  },
-  {
-   "columns": [
-    "item_id"
-   ],
-   "name": "store_count_items_item_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "store_items",
-   "table": "store_count_items"
-  },
-  {
-   "columns": [
-    "created_by"
-   ],
-   "name": "store_counts_created_by_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "users",
-   "table": "store_counts"
-  },
-  {
-   "columns": [
-    "decided_by"
-   ],
-   "name": "store_counts_decided_by_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "users",
-   "table": "store_counts"
-  },
-  {
-   "columns": [
-    "store_id"
-   ],
-   "name": "store_counts_store_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "store_departments",
-   "table": "store_counts"
-  },
-  {
-   "columns": [
-    "item_id"
-   ],
-   "name": "store_reorder_items_item_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "store_items",
-   "table": "store_reorder_items"
-  },
-  {
-   "columns": [
-    "order_id"
-   ],
-   "name": "store_reorder_items_order_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "store_reorders",
-   "table": "store_reorder_items"
-  },
-  {
-   "columns": [
-    "created_by"
-   ],
-   "name": "store_reorders_created_by_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "users",
-   "table": "store_reorders"
-  },
-  {
-   "columns": [
-    "decided_by"
-   ],
-   "name": "store_reorders_decided_by_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "users",
-   "table": "store_reorders"
-  },
-  {
-   "columns": [
-    "store_id"
-   ],
-   "name": "store_reorders_store_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "store_departments",
-   "table": "store_reorders"
   }
  ],
  "functions": {
@@ -7508,6 +7772,37 @@
     "volatility": "v"
    }
   ],
+  "store_create_purchase_order": [
+   {
+    "args": [
+     {
+      "hasDefault": false,
+      "name": "p_actor_id",
+      "type": "uuid"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_actor_name",
+      "type": "text"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_actor_role",
+      "type": "text"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_input",
+      "type": "jsonb"
+     }
+    ],
+    "name": "store_create_purchase_order",
+    "returnType": "jsonb",
+    "returns": "scalar",
+    "returnsSet": false,
+    "volatility": "v"
+   }
+  ],
   "store_dashboard": [
    {
     "args": [
@@ -7736,6 +8031,22 @@
     "volatility": "s"
    }
   ],
+  "store_get_purchase_order": [
+   {
+    "args": [
+     {
+      "hasDefault": false,
+      "name": "p_id",
+      "type": "uuid"
+     }
+    ],
+    "name": "store_get_purchase_order",
+    "returnType": "jsonb",
+    "returns": "scalar",
+    "returnsSet": false,
+    "volatility": "s"
+   }
+  ],
   "store_issue_stock": [
    {
     "args": [
@@ -7809,6 +8120,37 @@
     "volatility": "s"
    }
   ],
+  "store_list_purchase_orders": [
+   {
+    "args": [
+     {
+      "hasDefault": false,
+      "name": "p_statuses",
+      "type": "text[]"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_supplier_id",
+      "type": "uuid"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_limit",
+      "type": "integer"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_offset",
+      "type": "integer"
+     }
+    ],
+    "name": "store_list_purchase_orders",
+    "returnType": "jsonb",
+    "returns": "scalar",
+    "returnsSet": false,
+    "volatility": "s"
+   }
+  ],
   "store_list_reorders": [
    {
     "args": [
@@ -7846,6 +8188,83 @@
     "volatility": "s"
    }
   ],
+  "store_purchase_order_action": [
+   {
+    "args": [
+     {
+      "hasDefault": false,
+      "name": "p_actor_id",
+      "type": "uuid"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_actor_name",
+      "type": "text"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_actor_role",
+      "type": "text"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_id",
+      "type": "uuid"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_action",
+      "type": "text"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_reason",
+      "type": "text"
+     }
+    ],
+    "name": "store_purchase_order_action",
+    "returnType": "jsonb",
+    "returns": "scalar",
+    "returnsSet": false,
+    "volatility": "v"
+   }
+  ],
+  "store_receive_for_order": [
+   {
+    "args": [
+     {
+      "hasDefault": false,
+      "name": "p_actor_id",
+      "type": "uuid"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_actor_name",
+      "type": "text"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_actor_role",
+      "type": "text"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_po_id",
+      "type": "uuid"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_input",
+      "type": "jsonb"
+     }
+    ],
+    "name": "store_receive_for_order",
+    "returnType": "jsonb",
+    "returns": "scalar",
+    "returnsSet": false,
+    "volatility": "v"
+   }
+  ],
   "store_receive_stock": [
    {
     "args": [
@@ -7871,6 +8290,47 @@
      }
     ],
     "name": "store_receive_stock",
+    "returnType": "jsonb",
+    "returns": "scalar",
+    "returnsSet": false,
+    "volatility": "v"
+   }
+  ],
+  "store_reorder_to_purchase_orders": [
+   {
+    "args": [
+     {
+      "hasDefault": false,
+      "name": "p_actor_id",
+      "type": "uuid"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_actor_name",
+      "type": "text"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_actor_role",
+      "type": "text"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_id",
+      "type": "uuid"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_expected",
+      "type": "date"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_suppliers",
+      "type": "jsonb"
+     }
+    ],
+    "name": "store_reorder_to_purchase_orders",
     "returnType": "jsonb",
     "returns": "scalar",
     "returnsSet": false,
@@ -8047,6 +8507,37 @@
      }
     ],
     "name": "store_stock_summary",
+    "returnType": "jsonb",
+    "returns": "scalar",
+    "returnsSet": false,
+    "volatility": "s"
+   }
+  ],
+  "store_supplier_history": [
+   {
+    "args": [
+     {
+      "hasDefault": false,
+      "name": "p_id",
+      "type": "uuid"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_day",
+      "type": "date"
+     }
+    ],
+    "name": "store_supplier_history",
+    "returnType": "jsonb",
+    "returns": "scalar",
+    "returnsSet": false,
+    "volatility": "s"
+   }
+  ],
+  "store_supplier_totals": [
+   {
+    "args": [],
+    "name": "store_supplier_totals",
     "returnType": "jsonb",
     "returns": "scalar",
     "returnsSet": false,
@@ -8648,6 +9139,34 @@
   ]
  },
  "tables": {
+  "attachment_revisions": {
+   "columns": {
+    "id": "uuid",
+    "attachment_id": "uuid",
+    "action": "text",
+    "old_storage_path": "text",
+    "old_mime_type": "text",
+    "old_size_bytes": "integer",
+    "old_width": "integer",
+    "old_height": "integer",
+    "new_storage_path": "text",
+    "new_mime_type": "text",
+    "new_size_bytes": "integer",
+    "new_width": "integer",
+    "new_height": "integer",
+    "changed_by": "uuid",
+    "changed_by_name": "text",
+    "changed_at": "timestamp with time zone"
+   },
+   "pk": [
+    "id"
+   ],
+   "unique": [
+    [
+     "id"
+    ]
+   ]
+  },
   "attachments": {
    "columns": {
     "id": "uuid",
@@ -8804,6 +9323,36 @@
    "unique": [
     [
      "id"
+    ]
+   ]
+  },
+  "branch_account_adjustments": {
+   "columns": {
+    "id": "uuid",
+    "branch_id": "uuid",
+    "kind": "text",
+    "amount": "numeric",
+    "effective_at": "timestamp with time zone",
+    "business_date": "date",
+    "reason": "text",
+    "reversal_of": "uuid",
+    "request_id": "uuid",
+    "created_by": "uuid",
+    "created_by_name": "text",
+    "created_at": "timestamp with time zone"
+   },
+   "pk": [
+    "id"
+   ],
+   "unique": [
+    [
+     "id"
+    ],
+    [
+     "request_id"
+    ],
+    [
+     "reversal_of"
     ]
    ]
   },
@@ -10774,6 +11323,22 @@
     ]
    ]
   },
+  "production_order_share_snapshots": {
+   "columns": {
+    "production_order_id": "uuid",
+    "company_share_pct": "numeric",
+    "frozen_at": "timestamp with time zone",
+    "source": "text"
+   },
+   "pk": [
+    "production_order_id"
+   ],
+   "unique": [
+    [
+     "production_order_id"
+    ]
+   ]
+  },
   "production_orders": {
    "columns": {
     "id": "uuid",
@@ -12141,6 +12706,29 @@
     ]
    ]
   },
+  "store_features": {
+   "columns": {
+    "id": "uuid",
+    "store_id": "uuid",
+    "feature_key": "text",
+    "enabled": "boolean",
+    "updated_by": "uuid",
+    "updated_by_name": "text",
+    "updated_at": "timestamp with time zone"
+   },
+   "pk": [
+    "id"
+   ],
+   "unique": [
+    [
+     "feature_key",
+     "store_id"
+    ],
+    [
+     "id"
+    ]
+   ]
+  },
   "store_issue_items": {
    "columns": {
     "id": "uuid",
@@ -12198,6 +12786,52 @@
     ]
    ]
   },
+  "store_item_barcodes": {
+   "columns": {
+    "id": "uuid",
+    "item_id": "uuid",
+    "package_id": "uuid",
+    "code": "text",
+    "type": "text",
+    "created_at": "timestamp with time zone"
+   },
+   "pk": [
+    "id"
+   ],
+   "unique": [
+    [
+     "code"
+    ],
+    [
+     "id"
+    ]
+   ]
+  },
+  "store_item_packages": {
+   "columns": {
+    "id": "uuid",
+    "item_id": "uuid",
+    "package_name": "text",
+    "package_qty": "numeric",
+    "is_default": "boolean",
+    "is_active": "boolean",
+    "sort_order": "integer",
+    "created_at": "timestamp with time zone"
+   },
+   "pk": [
+    "id"
+   ],
+   "unique": [
+    [
+     "id"
+    ],
+    [
+     "item_id",
+     "package_name",
+     "package_qty"
+    ]
+   ]
+  },
   "store_item_prices": {
    "columns": {
     "id": "uuid",
@@ -12245,7 +12879,15 @@
     "created_by": "uuid",
     "created_by_name": "text",
     "created_at": "timestamp with time zone",
-    "updated_at": "timestamp with time zone"
+    "updated_at": "timestamp with time zone",
+    "reorder_qty": "numeric",
+    "max_level": "numeric",
+    "safety_stock": "numeric",
+    "lead_time_days": "integer",
+    "preferred_supplier_id": "uuid",
+    "storage_type": "text",
+    "track_expiry": "boolean",
+    "description": "text"
    },
    "pk": [
     "id"
@@ -12269,7 +12911,8 @@
     "value": "text",
     "sort_order": "integer",
     "is_active": "boolean",
-    "created_at": "timestamp with time zone"
+    "created_at": "timestamp with time zone",
+    "unit_type": "text"
    },
    "pk": [
     "id"
@@ -12306,6 +12949,97 @@
    "unique": [
     [
      "id"
+    ]
+   ]
+  },
+  "store_price_requests": {
+   "columns": {
+    "id": "uuid",
+    "item_id": "uuid",
+    "store_id": "uuid",
+    "note": "text",
+    "status": "text",
+    "requested_by": "uuid",
+    "requested_by_name": "text",
+    "resolved_by": "uuid",
+    "resolved_by_name": "text",
+    "resolved_price_id": "uuid",
+    "created_at": "timestamp with time zone",
+    "resolved_at": "timestamp with time zone"
+   },
+   "pk": [
+    "id"
+   ],
+   "unique": [
+    [
+     "id"
+    ]
+   ]
+  },
+  "store_purchase_order_lines": {
+   "columns": {
+    "id": "uuid",
+    "po_id": "uuid",
+    "line_no": "integer",
+    "item_id": "uuid",
+    "item_name": "text",
+    "package_name": "text",
+    "package_qty": "numeric",
+    "qty_packages": "numeric",
+    "expected_price": "numeric",
+    "received_qty_base": "numeric",
+    "line_total": "numeric"
+   },
+   "pk": [
+    "id"
+   ],
+   "unique": [
+    [
+     "id"
+    ],
+    [
+     "line_no",
+     "po_id"
+    ]
+   ]
+  },
+  "store_purchase_orders": {
+   "columns": {
+    "id": "uuid",
+    "po_no": "text",
+    "store_id": "uuid",
+    "supplier_id": "uuid",
+    "order_date": "date",
+    "expected_date": "date",
+    "status": "text",
+    "notes": "text",
+    "total_amount": "numeric",
+    "cancel_reason": "text",
+    "short_close_reason": "text",
+    "created_by": "uuid",
+    "created_by_name": "text",
+    "approved_by": "uuid",
+    "approved_by_name": "text",
+    "approved_at": "timestamp with time zone",
+    "created_at": "timestamp with time zone",
+    "updated_at": "timestamp with time zone",
+    "reorder_id": "uuid",
+    "client_request_id": "uuid",
+    "sent_at": "timestamp with time zone",
+    "sent_by_name": "text"
+   },
+   "pk": [
+    "id"
+   ],
+   "unique": [
+    [
+     "client_request_id"
+    ],
+    [
+     "id"
+    ],
+    [
+     "po_no"
     ]
    ]
   },
@@ -12375,7 +13109,8 @@
     "client_request_id": "uuid",
     "received_by": "uuid",
     "received_by_name": "text",
-    "created_at": "timestamp with time zone"
+    "created_at": "timestamp with time zone",
+    "po_id": "uuid"
    },
    "pk": [
     "id"
@@ -12450,6 +13185,28 @@
     ],
     [
      "order_no"
+    ]
+   ]
+  },
+  "store_supplier_name_map": {
+   "columns": {
+    "id": "uuid",
+    "normalized_name": "text",
+    "raw_name": "text",
+    "supplier_id": "uuid",
+    "created_supplier": "boolean",
+    "receipts_linked": "integer",
+    "created_at": "timestamp with time zone"
+   },
+   "pk": [
+    "id"
+   ],
+   "unique": [
+    [
+     "id"
+    ],
+    [
+     "normalized_name"
     ]
    ]
   },
@@ -12582,7 +13339,11 @@
     "deleted_at": "timestamp with time zone",
     "deleted_by": "uuid",
     "deleted_by_name": "text",
-    "delete_reason": "text"
+    "delete_reason": "text",
+    "email": "text",
+    "ntn": "text",
+    "strn": "text",
+    "lead_time_days": "integer"
    },
    "pk": [
     "id"

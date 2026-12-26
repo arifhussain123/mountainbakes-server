@@ -39,6 +39,7 @@ const { pg_trgm } = require('@electric-sql/pglite/contrib/pg_trgm') as { pg_trgm
 const PRISMA = join(__dirname, '../../../prisma/migrations');
 const BASELINE = readFileSync(join(PRISMA, '0_baseline/migration.sql'), 'utf8');
 const MIGRATION = readFileSync(join(PRISMA, '20261020000002_whatsapp_purchasing/migration.sql'), 'utf8');
+const SUPPLIER_FIELDS_MIGRATION = readFileSync(join(PRISMA, '20261117000005_store_suppliers_master/migration.sql'), 'utf8');
 const PAYMENT_DAY_MIGRATION = readFileSync(join(PRISMA, '20261226000002_payment_date_business_day/migration.sql'), 'utf8');
 
 const APP_SECRET = 'test-app-secret-for-signatures';
@@ -230,6 +231,7 @@ before(async () => {
   await db.exec(`insert into counters (id, count) values
     ('users', 0), ('finance_payment_voucher', 0), ('finance_receipt_voucher', 0) on conflict do nothing`);
   await db.exec(MIGRATION);
+  await db.exec(SUPPLIER_FIELDS_MIGRATION);
   await db.exec(PAYMENT_DAY_MIGRATION);
 
   for (const a of Object.values(ACTORS)) {

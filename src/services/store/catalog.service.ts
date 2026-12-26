@@ -503,9 +503,14 @@ export async function saveSupplier(id: string | null, input: StoreSupplierInput,
     payment_terms: input.paymentTerms ?? null,
     lead_time_days: input.leadTimeDays ?? null,
     notes: input.notes ?? null,
+    ...(input.isActive === undefined ? {} : { is_active: input.isActive }),
   };
+  // One supplier per name, whatever the case: older receipts are matched to it by name.
+  const { data: same, error: sameErr } = await db.from('suppliers').select('id').ilike('name', row.name.replace(/[\\%_]/g, '\\$&')).is('deleted_at', null).limit(5);
+  if (sameErr) throw clientError(sameErr);
+  if ((same ?? []).some((s) => s['id'] !== id)) throw httpError(409, `"${row.name}" is already a supplier.`);
   const dup = (error: unknown) =>
-    (error as { code?: string }).code === '23505' ? httpError(409, `"${input.name.trim()}" is already a supplier.`) : clientError(error);
+    (error as { code?: string }).code === '23505' ? httpError(409, 'That WhatsApp number belongs to another supplier.') : clientError(error);
 
   if (id) {
     const { data, error } = await db.from('suppliers').update(row).eq('id', id).is('deleted_at', null).select(SUPPLIER_COLS).maybeSingle();

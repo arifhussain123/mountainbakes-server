@@ -8,10 +8,11 @@ import type {
   StoreReceiptInput,
   StoreStockRow,
   StoreSupplier,
+  StoreSupplierHistory,
 } from '../../shared';
 import { assertStagedAttachments, bindAttachments, listAttachments, listAttachmentsFor } from '../attachments.service';
 import { audit } from './catalog.service';
-import { api, call, clientError, db, httpError, searchTerm, type StoreActor } from './common';
+import { api, businessDate, call, clientError, db, httpError, searchTerm, type StoreActor } from './common';
 
 /**
  * Stock in and out of the Store, other than issuing to Production: receiving
@@ -28,14 +29,14 @@ const page = (limit?: number, offset?: number) => {
 // ── Receiving ───────────────────────────────────────────────────────────────
 
 export async function receive(input: StoreReceiptInput, actor: StoreActor): Promise<StoreReceipt> {
-  const { attachmentIds = [], ...receipt } = input;
+  const { attachmentIds = [], poId, ...receipt } = input;
   // Checked before any stock moves. A retry of a saved receipt skips it: its
   // pictures may already be bound.
   if (attachmentIds.length && !(await savedReceiptId(input.clientRequestId))) {
     await assertStagedAttachments({ entity: 'store_receipt', attachmentIds, actor });
   }
-  const { data, error } = await db.rpc('store_receive_stock', {
-    p_actor_id: actor.uid, p_actor_name: actor.name, p_actor_role: actor.role, p_input: receipt,
+  const { data, error } = await db.rpc(poId ? 'store_receive_for_order' : 'store_receive_stock', {
+    p_actor_id: actor.uid, p_actor_name: actor.name, p_actor_role: actor.role, ...(poId ? { p_po_id: poId } : {}), p_input: receipt,
   });
   if (error) {
     // The same supplier, date and items are already on a receipt: the client
@@ -102,11 +103,24 @@ const SUPPLIER_COLS =
 
 /** The supplier master (shared with WhatsApp Purchasing). Active only unless asked. */
 export async function listSuppliers(includeInactive = false): Promise<StoreSupplier[]> {
-  let q = db.from('suppliers').select(SUPPLIER_COLS).is('deleted_at', null);
-  if (!includeInactive) q = q.eq('is_active', true);
-  const { data, error } = await q.order('name').range(0, 999);
-  if (error) throw clientError(error);
-  return api<StoreSupplier[]>(data ?? []);
+  // Read until a page comes back empty: one read returns DB_MAX_ROWS at most.
+  const data: unknown[] = [];
+  for (;;) {
+    let q = db.from('suppliers').select(SUPPLIER_COLS).is('deleted_at', null);
+    if (!includeInactive) q = q.eq('is_active', true);
+    const { data: rows, error } = await q.order('name').order('id').range(data.length, data.length + 499);
+    if (error) throw clientError(error);
+    if (!rows?.length) break;
+    data.push(...rows);
+  }
+  const totals = api<Array<Partial<StoreSupplier> & { id: string }>>(await call('store_supplier_totals', {}));
+  const byId = new Map(totals.map((t) => [t.id, t]));
+  return api<StoreSupplier[]>(data).map((s) => ({ ...s, ...byId.get(s.id) }));
+}
+
+/** Prices, deliveries and months of one supplier. */
+export async function supplierHistory(id: string): Promise<StoreSupplierHistory> {
+  return api(await call('store_supplier_history', { p_id: id, p_day: await businessDate() }));
 }
 
 /**

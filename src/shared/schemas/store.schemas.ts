@@ -99,6 +99,8 @@ export const StoreReceiptInputSchema = z.object({
   confirmDuplicate: z.boolean().optional(),
   /** Pictures uploaded first to POST /api/attachments (entity `store_receipt`). */
   attachmentIds: optionalAttachmentIds,
+  /** The purchase order this delivery is for. */
+  poId: uuid.optional().nullable(),
   clientRequestId,
   lines: z.array(StoreReceiptLineSchema).min(1, 'Add at least one item').max(100),
 }).refine((v) => !!v.supplierId || !!v.supplierName?.trim(), { message: 'Select the supplier', path: ['supplierName'] });
@@ -209,6 +211,7 @@ export const StoreSupplierInputSchema = z.object({
   paymentTerms: optionalText(120),
   leadTimeDays: z.number().int().min(0).max(3650).optional().nullable(),
   notes: optionalText(500),
+  isActive: z.boolean().optional(),
 });
 export type StoreSupplierInput = z.infer<typeof StoreSupplierInputSchema>;
 
@@ -240,19 +243,27 @@ export const StorePoLineInputSchema = z.object({
   itemId: uuid,
   packageName: text(40).min(1, 'Select a package'),
   packageQty: quantity,
-  qtyPackages: quantity,
+  qtyPackages: z.number({ message: 'Enter how many' }).int('Whole packages only').min(1, 'At least 1').max(100_000),
   expectedPrice: z.number().min(0).max(100_000_000).optional(),
 });
 export type StorePoLineInput = z.infer<typeof StorePoLineInputSchema>;
 
 export const StorePoInputSchema = z.object({
   supplierId: uuid,
-  orderDate: isoDate.optional(),
+  clientRequestId,
   expectedDate: isoDate.optional().nullable(),
   notes: optionalText(500),
-  lines: z.array(StorePoLineInputSchema).min(1, 'Add at least one line').max(200, 'Too many lines'),
+  lines: z.array(StorePoLineInputSchema).min(1, 'Add at least one item').max(200, 'Too many lines')
+    .refine((ls) => new Set(ls.map((l) => l.itemId)).size === ls.length, 'An item appears twice'),
 });
 export type StorePoInput = z.infer<typeof StorePoInputSchema>;
+
+/** An approved Reorder into one purchase order per supplier. */
+export const StoreReorderToPoSchema = z.object({
+  expectedDate: isoDate.optional().nullable(),
+  lines: z.array(z.object({ itemId: uuid, supplierId: uuid })).min(1).max(200),
+});
+export type StoreReorderToPoInput = z.infer<typeof StoreReorderToPoSchema>;
 
 export const StorePoTransitionSchema = z.object({
   action: z.enum(STORE_PO_ACTIONS),
