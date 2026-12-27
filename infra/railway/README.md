@@ -107,7 +107,7 @@ photos fail (see `server.ts`):
 | `PUBLIC_API_URL` | the API's own public origin, no trailing slash |
 | `BACKUP_DB_URL` | `RAILWAY_DB_URL` — the administrator URL, which is what backups dump |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | for password-reset email. Without them a reset link cannot be sent; temporary passwords still work |
-| `PG_BIN_DIR` | unset — `nixpacks.toml` puts client 18 on PATH |
+| `PG_BIN_DIR` | unset — `railpack.json` puts client 18 on PATH (Railway builds with Railpack, which ignores `nixpacks.toml`) |
 
 No longer read by the API, and removable from its Variables once the move has held:
 `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_URL`, and any

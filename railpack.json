@@ -1,0 +1,18 @@
+{
+  "$schema": "https://schema.railpack.com",
+  "steps": {
+    "runtime-with-pg-client": {
+      "inputs": [{ "image": "ghcr.io/railwayapp/railpack-runtime:mise-2026.11.12" }],
+      "commands": [
+        {
+          "cmd": "sh -c 'set -e; export DEBIAN_FRONTEND=noninteractive; apt-get update; apt-get install -y --no-install-recommends postgresql-common ca-certificates; /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y; apt-get install -y --no-install-recommends postgresql-client-18; for b in pg_dump pg_restore psql; do ln -sf /usr/lib/postgresql/18/bin/$b /usr/local/bin/$b; done; rm -rf /var/lib/apt/lists/*; pg_dump --version | grep -F \"(PostgreSQL) 18.\"'",
+          "customName": "Install PostgreSQL 18 client (pg_dump for database backups)"
+        }
+      ],
+      "deployOutputs": []
+    }
+  },
+  "deploy": {
+    "base": { "step": "runtime-with-pg-client" }
+  }
+}
