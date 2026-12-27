@@ -26,6 +26,9 @@ export const router = Router();
 // All user routes require super_admin
 router.use(authenticate, requireRole('super_admin'));
 
+/** Only another administrator can deactivate an administrator, so one is always left who can undo it. */
+const OWN_ACCOUNT_MESSAGE = 'You cannot deactivate your own account';
+
 /** Read one users row, or null. Shared by the paths that need the target's details. */
 async function getUserRow(id: string): Promise<User | null> {
   const { data, error } = await db.from('users').select('*').eq('id', id).maybeSingle();
@@ -156,6 +159,14 @@ router.put('/:id', validate(UpdateUserSchema), async (req: AuthRequest, res, nex
     const current = await getUserRow(id);
     if (!current) { res.status(404).json({ error: 'User not found' }); return; }
 
+    const nextStatus = updates['status'] as User['status'] | undefined;
+    const deactivating = nextStatus !== undefined && nextStatus !== 'active';
+    const activating = nextStatus === 'active' && current.status !== 'active';
+    if (deactivating && id === req.user!.uid) {
+      res.status(400).json({ error: OWN_ACCOUNT_MESSAGE });
+      return;
+    }
+
     // Build the row patch explicitly rather than spreading the body, so only
     // known columns are ever written.
     const patch: Record<string, unknown> = {};
@@ -182,6 +193,9 @@ router.put('/:id', validate(UpdateUserSchema), async (req: AuthRequest, res, nex
       patch['branch_name'] = branchName;
     }
 
+    // See POST /:id/activate.
+    if (activating) await signOutEverywhere(id);
+
     if (Object.keys(patch).length > 0) {
       // updated_at is maintained by the users_touch trigger — do not set it here.
       const { error } = await db.from('users').update(patch).eq('id', id);
@@ -196,11 +210,11 @@ router.put('/:id', validate(UpdateUserSchema), async (req: AuthRequest, res, nex
 
     // A status change made here rather than through DELETE /:id: an account
     // that is no longer active is signed out everywhere it is signed in.
-    if (updates['status'] !== undefined && updates['status'] !== 'active') await signOutEverywhere(id);
+    if (deactivating) await signOutEverywhere(id);
 
     const updated = await getUserRow(id);
     await logAudit({
-      action: 'user_updated',
+      action: activating ? 'user_activated' : deactivating && current.status === 'active' ? 'user_deactivated' : 'user_updated',
       adminId: req.user!.uid,
       adminName: await resolveAdminName(req.user!.uid, req.user!.email),
       targetUserId: id,
@@ -255,6 +269,10 @@ router.delete('/:id/permanent', async (req: AuthRequest, res, next) => {
 router.delete('/:id', async (req: AuthRequest, res, next) => {
   try {
     const id = req.params['id']!;
+    if (id === req.user!.uid) {
+      res.status(400).json({ error: OWN_ACCOUNT_MESSAGE });
+      return;
+    }
     const target = await getUserRow(id);
     if (!target) { res.status(404).json({ error: 'User not found' }); return; }
 
@@ -286,6 +304,11 @@ router.post('/:id/activate', async (req: AuthRequest, res, next) => {
     const id = req.params['id']!;
     const target = await getUserRow(id);
     if (!target) { res.status(404).json({ error: 'User not found' }); return; }
+
+    // Reactivation asks for a fresh sign-in. Deactivating ended every session,
+    // but one opened in that same moment, or left by a failed sign-out, would
+    // come back to life with the account — so they are ended again first.
+    if (target.status !== 'active') await signOutEverywhere(id);
 
     const { error: rowErr } = await db.from('users').update({ status: 'active' }).eq('id', id);
     if (rowErr) throw rowErr;

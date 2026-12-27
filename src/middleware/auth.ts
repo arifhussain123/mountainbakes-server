@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { dbFor } from '../db';
-import { resolveIdentity } from '../services/auth/auth.service';
+import { ACCOUNT_INACTIVE_MESSAGE, resolveIdentity } from '../services/auth/auth.service';
 import { verifyAccessToken } from '../services/auth/tokens';
 import { USER_ROLES, type UserRole } from '../shared';
 
@@ -163,8 +163,10 @@ export async function authenticate(req: AuthRequest, res: Response, next: NextFu
       return;
     }
     if (identity.reason === 'inactive') {
-      res.status(401).json({
-        error: 'This account has been deactivated. Please contact your administrator.',
+      // 403, not 401: a 401 invites the client to renew its token and try again,
+      // and no token this account could hold would be accepted.
+      res.status(403).json({
+        error: ACCOUNT_INACTIVE_MESSAGE,
         details: { code: 'account_inactive' },
       });
       return;
