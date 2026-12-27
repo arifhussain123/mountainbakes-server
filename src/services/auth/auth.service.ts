@@ -42,6 +42,10 @@ export class AuthError extends Error {
   }
 }
 
+/** What a deactivated account is told, wherever it is refused: sign-in, renewal, or any request. */
+export const ACCOUNT_INACTIVE_MESSAGE = 'Your account has been deactivated. Please contact the administrator.';
+const accountInactive = () => new AuthError(403, 'account_inactive', ACCOUNT_INACTIVE_MESSAGE);
+
 const invalidCredentials = () => new AuthError(401, 'invalid_credentials', 'Invalid email or password');
 const sessionExpired = () => new AuthError(401, 'session_expired', 'Your session has expired. Please sign in again.');
 
@@ -149,7 +153,7 @@ export async function signIn(input: { identifier: string; password: string; clie
 
   if (!user || !accepted) throw invalidCredentials();
   if (user.status !== 'active') {
-    throw new AuthError(403, 'account_inactive', 'This account has been deactivated. Please contact your administrator.');
+    throw accountInactive();
   }
 
   const refresh = newOpaqueToken();
@@ -188,6 +192,9 @@ export async function refreshSession(refreshToken: string): Promise<IssuedSessio
 
     const session = token.auth_sessions;
     const now = Date.now();
+    // Before the session's own state: deactivating an account ends its sessions
+    // too, and "signed out" would hide the reason from the person.
+    if (session.users.status !== 'active') return { kind: 'inactive' as const };
     if (session.revoked_at || session.expires_at.getTime() <= now) return { kind: 'invalid' as const };
 
     if (token.used_at && now - token.used_at.getTime() > REFRESH_REUSE_GRACE_MS) {
@@ -206,7 +213,6 @@ export async function refreshSession(refreshToken: string): Promise<IssuedSessio
       }
       await tx.auth_refresh_tokens.deleteMany({ where: { ...later, used_at: null } });
     }
-    if (session.users.status !== 'active') return { kind: 'inactive' as const };
 
     if (!token.used_at) {
       await tx.auth_refresh_tokens.update({ where: { token_hash: hash }, data: { used_at: new Date() } });
@@ -225,7 +231,7 @@ export async function refreshSession(refreshToken: string): Promise<IssuedSessio
     throw new AuthError(401, 'session_revoked', 'This session was signed out. Please sign in again.');
   }
   if (outcome.kind === 'inactive') {
-    throw new AuthError(403, 'account_inactive', 'This account has been deactivated. Please contact your administrator.');
+    throw accountInactive();
   }
   throw sessionExpired();
 }
@@ -262,9 +268,11 @@ export async function resolveIdentity(userId: string, sessionId: string): Promis
     select: { user_id: true, revoked_at: true, expires_at: true, users: { select: USER_COLUMNS } },
   });
   if (!session || session.user_id !== userId) return { ok: false, reason: 'no_session' };
+  // First, because deactivating an account also ends its sessions: the answer
+  // has to name the account, not the session.
+  if (session.users.status !== 'active') return { ok: false, reason: 'inactive' };
   if (session.revoked_at) return { ok: false, reason: 'revoked' };
   if (session.expires_at.getTime() <= Date.now()) return { ok: false, reason: 'expired' };
-  if (session.users.status !== 'active') return { ok: false, reason: 'inactive' };
   return { ok: true, user: session.users };
 }
 
@@ -356,7 +364,7 @@ export async function resetPasswordWithToken(token: string, password: string): P
     select: { user_id: true, users: { select: { email: true, status: true } } },
   });
   if (row.users.status !== 'active') {
-    throw new AuthError(403, 'account_inactive', 'This account has been deactivated. Please contact your administrator.');
+    throw accountInactive();
   }
   await setPassword(row.user_id, password, { mustChange: false });
   await endUserSessions(row.user_id);

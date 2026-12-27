@@ -50,6 +50,9 @@ const STUBS = `
   create table push_subscriptions (id uuid primary key default gen_random_uuid(), user_id uuid, endpoint text, p256dh text, auth text);
   -- Read by the request middleware; empty means nothing has been revoked.
   create table login_sessions (id uuid primary key default gen_random_uuid(), auth_session_id uuid, revoked_at timestamptz);
+  create table finance_tickets (
+    id uuid primary key default gen_random_uuid(), query_no text, status text, deleted_at timestamptz,
+    assigned_to uuid, assigned_to_name text, assigned_at timestamptz);
   create table login_attempts (id uuid primary key default gen_random_uuid());
 `;
 
@@ -117,11 +120,13 @@ before(async () => {
   const express = (await import('express')).default;
   const { router: authRouter } = await import('../../routes/auth.routes');
   const { router: usersRouter } = await import('../../routes/users.routes');
+  const { router: ticketsRouter } = await import('../../routes/finance-tickets.routes');
   const { errorHandler } = await import('../../middleware/errorHandler');
   const app = express();
   app.use(express.json());
   app.use('/api/auth', authRouter);
   app.use('/api/users', usersRouter);
+  app.use('/api/finance/tickets', ticketsRouter);
   app.use(errorHandler);
   server = app.listen(0);
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -327,8 +332,16 @@ describe('signing out, and being signed out', () => {
     const manager = await signInAs('gulberg');
 
     assert.equal((await call('DELETE', `/api/users/${MANAGER}`, undefined, admin.accessToken)).status, 200);
-    assert.equal((await call('GET', '/api/auth/me', undefined, manager.accessToken)).status, 401);
-    assert.equal((await call('POST', '/api/auth/refresh', { refreshToken: manager.refreshToken })).status, 401);
+    // Every way in names the account, not the session that ended with it.
+    for (const refused of [
+      await call('GET', '/api/auth/me', undefined, manager.accessToken),
+      await call('POST', '/api/auth/refresh', { refreshToken: manager.refreshToken }),
+      await call('POST', '/api/auth/login', { identifier: 'manager@mb.test', password: PASSWORD }),
+    ]) {
+      assert.equal(refused.status, 403);
+      assert.equal(refused.body.details.code, 'account_inactive');
+      assert.equal(refused.body.error, 'Your account has been deactivated. Please contact the administrator.');
+    }
     const blocked = await call('POST', '/api/auth/login', { identifier: 'gulberg', password: PASSWORD });
     assert.equal(blocked.status, 403);
     assert.equal(blocked.body.details.code, 'account_inactive');
@@ -336,7 +349,68 @@ describe('signing out, and being signed out', () => {
     assert.equal((await call('POST', '/api/auth/login', { identifier: 'gulberg', password: 'nope' })).body.details.code, 'invalid_credentials');
 
     assert.equal((await call('POST', `/api/users/${MANAGER}/activate`, {}, admin.accessToken)).status, 200);
-    await signInAs('gulberg');
+    // The sessions it had stay ended; only a fresh sign-in works, with the role it had.
+    assert.equal((await call('GET', '/api/auth/me', undefined, manager.accessToken)).status, 401);
+    assert.equal((await call('POST', '/api/auth/refresh', { refreshToken: manager.refreshToken })).status, 401);
+    const back = await signInAs('gulberg');
+    assert.equal(back.user['role'], 'branch_manager');
+    assert.equal(back.user['branchId'], BRANCH);
+  });
+
+  test('deactivated from the Edit dialog: every device is refused, and the audit log says so', async () => {
+    const admin = await signInAs('admin@mb.test');
+    const devices = [await signInAs('gulberg'), await signInAs('gulberg')];
+    assert.equal((await call('PUT', `/api/users/${MANAGER}`, { status: 'inactive' }, admin.accessToken)).status, 200);
+    for (const d of devices) {
+      assert.equal((await call('GET', '/api/auth/me', undefined, d.accessToken)).body.details.code, 'account_inactive');
+    }
+    assert.equal((await call('PUT', `/api/users/${MANAGER}`, { status: 'active' }, admin.accessToken)).status, 200);
+    const log = await sql<{ action: string }>(`select action from audit_logs where target_user_id = $1 order by created_at desc limit 2`, [MANAGER]);
+    assert.deepEqual(log.map((l) => l.action), ['user_activated', 'user_deactivated']);
+  });
+
+  test('a session that outlived the deactivation does not come back with the account', async () => {
+    const admin = await signInAs('admin@mb.test');
+    const device = await signInAs('gulberg');
+    for (const activate of [
+      () => call('POST', `/api/users/${MANAGER}/activate`, {}, admin.accessToken),
+      () => call('PUT', `/api/users/${MANAGER}`, { status: 'active' }, admin.accessToken),
+    ]) {
+      // Only the status changed: the session row is still open, as after a failed sign-out.
+      await sql(`update users set status = 'inactive' where id = $1`, [MANAGER]);
+      await sql(`update auth_sessions set revoked_at = null where user_id = $1`, [MANAGER]);
+      assert.equal((await call('GET', '/api/auth/me', undefined, device.accessToken)).status, 403);
+      assert.equal((await activate()).status, 200);
+      assert.equal((await call('GET', '/api/auth/me', undefined, device.accessToken)).status, 401);
+    }
+  });
+
+  test('an administrator cannot deactivate their own account', async () => {
+    const admin = await signInAs('admin@mb.test');
+    assert.equal((await call('DELETE', `/api/users/${ADMIN}`, undefined, admin.accessToken)).status, 400);
+    assert.equal((await call('PUT', `/api/users/${ADMIN}`, { status: 'inactive' }, admin.accessToken)).status, 400);
+    assert.equal((await call('GET', '/api/auth/me', undefined, admin.accessToken)).status, 200);
+  });
+
+  test('a deactivated administrator cannot be assigned a query, and an active one can', async () => {
+    const admin = await signInAs('admin@mb.test');
+    const other = '10000000-0000-4000-8000-000000000009';
+    const ticket = '30000000-0000-4000-8000-000000000001';
+    await sql(`insert into users (id, email, display_name, role, status) values ($1, 'other@mb.test', 'Other Admin', 'super_admin', 'inactive')`, [other]);
+    await sql(`insert into finance_tickets (id, query_no, status) values ($1, 'FQ-1', 'open')`, [ticket]);
+    const assignee = async () => (await sql(`select assigned_to, assigned_to_name from finance_tickets where id = $1`, [ticket]))[0];
+
+    const refused = await call('PATCH', `/api/finance/tickets/${ticket}/assign`, { assignedTo: other }, admin.accessToken);
+    assert.equal(refused.status, 400, JSON.stringify(refused.body));
+    assert.match(refused.body.error, /Other Admin has been deactivated/);
+    assert.deepEqual(await assignee(), { assigned_to: null, assigned_to_name: null });
+
+    // Only as far as the assignment itself: the version history's tables are not part of this fixture.
+    await sql(`update users set status = 'active' where id = $1`, [other]);
+    await call('PATCH', `/api/finance/tickets/${ticket}/assign`, { assignedTo: other }, admin.accessToken);
+    assert.deepEqual(await assignee(), { assigned_to: other, assigned_to_name: 'Other Admin' });
+    await sql(`delete from finance_tickets`);
+    await sql(`delete from users where id = $1`, [other]);
   });
 
   test('a role changed by an administrator applies to the very next request', async () => {

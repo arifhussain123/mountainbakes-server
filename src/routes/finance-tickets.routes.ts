@@ -1720,7 +1720,7 @@ router.patch(
       if (assignedTo) {
         const { data: user, error: userErr } = await db
           .from('users')
-          .select('id, name, email, role')
+          .select('id, display_name, email, role, status')
           .eq('id', assignedTo)
           .maybeSingle();
         if (userErr) throw userErr;
@@ -1728,16 +1728,21 @@ router.patch(
           res.status(404).json({ error: 'That user does not exist.' });
           return;
         }
+        const userName = (user.display_name as string | null) || (user.email as string);
+        if (user.status !== 'active') {
+          res.status(400).json({ error: `${userName} has been deactivated and cannot be assigned a query.` });
+          return;
+        }
         // A query can only be assigned to somebody who is allowed to act on it —
         // assigning it to a Finance user would produce a queue entry nobody can
         // clear, and §3 says the query does not go to a Finance user at all.
         if (!financeHelpDeskCan(user.role as string, 'respond')) {
           res.status(400).json({
-            error: `${user.name ?? user.email} is not an Admin and cannot action a Help Desk query.`,
+            error: `${userName} is not an Admin and cannot action a Help Desk query.`,
           });
           return;
         }
-        assignedName = (user.name as string) || (user.email as string);
+        assignedName = userName;
       }
 
       const { data, error } = await db
