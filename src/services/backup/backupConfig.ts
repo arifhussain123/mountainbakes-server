@@ -19,7 +19,7 @@ export const SUPPORTED_TIMEZONE = 'Asia/Karachi';
 /** Fixed, documented schedule (Asia/Karachi); scheduler/database-backup.job.ts runs these. */
 export const BACKUP_SCHEDULE = {
   timezone: SUPPORTED_TIMEZONE,
-  daily: 'Every day at 03:00',
+  daily: 'Every day at closing time (02:00), as soon as the day is closed',
   weekly: 'Every Sunday at 03:45',
   monthly: 'First day of every month at 04:30',
 } as const;

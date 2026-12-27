@@ -9,11 +9,14 @@ import { karachiMinutesOfDay, type BackupType } from '../shared';
  * Railway, so nothing ran unless an admin pressed "Run
  * backup". This arms the same runs here, at the times BACKUP_SCHEDULE documents:
  *
- *   daily    03:00 every day        — after the 02:00 day closing / stock roll
+ *   daily    02:00 every day        — the moment the day closing finishes (see
+ *                                     daily-closing.job.ts → backupAtClosingTime)
+ *            03:00                  — retry only: does nothing when the closing-time
+ *                                     backup completed
  *   weekly   03:45 every Sunday
  *   monthly  04:30 on the 1st       — labelled for the month that just ended
  *
- * plus a backup straight after the business day is closed (`backupAfterDailyClosing`),
+ * plus a backup straight after an admin closes the day by hand (`backupAfterDailyClosing`),
  * so the stock the closing has just rolled over is in S3 at once.
  *
  * Safety rests on what `runBackup` already does, not on this file: a database
@@ -105,7 +108,7 @@ export function startDatabaseBackupScheduler(): void {
     })().catch((err) => console.error('[backup-scheduler] catch-up failed:', err));
   }, CATCH_UP_DELAY_MS).unref();
 
-  console.log('[backup-scheduler] Armed (Asia/Karachi): daily 03:00, weekly Sunday 03:45, monthly 1st 04:30.');
+  console.log('[backup-scheduler] Armed (Asia/Karachi): daily at closing time 02:00 (retry 03:00), weekly Sunday 03:45, monthly 1st 04:30.');
 }
 
 /**
@@ -116,4 +119,16 @@ export function startDatabaseBackupScheduler(): void {
 export function backupAfterDailyClosing(): void {
   if (!enabled()) return;
   void enqueue('daily', 'after day closing');
+}
+
+/**
+ * The scheduled daily backup, started by the 02:00 closing job as soon as the
+ * closing is over — not on a clock of its own, which would dump the database
+ * while the closing is still rolling the stock. `closed` is false when the
+ * closing was skipped or failed; the day is backed up all the same.
+ */
+export function backupAtClosingTime(closed: boolean): void {
+  if (closed) return backupAfterDailyClosing();
+  if (!enabled()) return;
+  void enqueue('daily', 'closing time, day not closed');
 }

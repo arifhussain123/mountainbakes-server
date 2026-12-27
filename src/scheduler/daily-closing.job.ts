@@ -1,7 +1,7 @@
 import cron from 'node-cron';
 import { runDailyClosing } from '../services/daily-closing.service';
 import { dispatchClosingSummaries } from '../services/closing-notifications.service';
-import { backupAfterDailyClosing } from './database-backup.job';
+import { backupAtClosingTime } from './database-backup.job';
 
 /**
  * Arm the automatic end-of-day closing at 2:00 AM Asia/Karachi. node-cron's
@@ -24,15 +24,18 @@ export function startDailyClosingScheduler(): void {
     () => {
       runDailyClosing({ trigger: 'scheduler' })
         .then((result) => {
+          // The daily backup belongs to closing time, so it starts now whatever
+          // the closing said: with Auto Close off there is still a day to keep.
+          backupAtClosingTime(result.status === 'success');
           if (result.status !== 'success') {
             console.log(`[daily-closing] ${result.businessDate}: ${result.status} (${result.reason ?? 'no reason'}) — skipping summaries.`);
             return;
           }
-          backupAfterDailyClosing();
           return dispatchClosingSummaries({ businessDate: result.businessDate, trigger: 'scheduler' }).then(() => undefined);
         })
         .catch((err) => {
           console.error('[daily-closing] scheduler run threw:', err);
+          backupAtClosingTime(false);
         });
     },
     { timezone: 'Asia/Karachi' },
