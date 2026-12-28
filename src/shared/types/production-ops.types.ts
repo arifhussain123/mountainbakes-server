@@ -183,6 +183,24 @@ export interface ProductionStockRow extends ProductionStockFigures {
   status: ProductionStockStatus;
 }
 
+/**
+ * One product on Admin → Production Stock. The same figures as the production
+ * page, plus the four totals that table shows:
+ *
+ *   openingStock + preparedToday − issued + returnedIn + adjustment = balance
+ */
+export interface AdminProductionStockRow extends ProductionStockRow {
+  /** previousMonthBalance + opening: the previous business day's closing balance. */
+  openingStock: number;
+  /** demandFulfilled + soldToday: everything that left the pool on the day. */
+  issued: number;
+  /** returnTransferIn + returned: what came in from Branch Return Stock. */
+  returnedIn: number;
+  /** When the product's pool balance last moved. Null when it never has. */
+  updatedAt: string | null;
+  isActive: boolean;
+}
+
 // ── Stock ledger ─────────────────────────────────────────────────────────────
 
 /**

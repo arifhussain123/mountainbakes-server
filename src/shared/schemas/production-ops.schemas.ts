@@ -7,8 +7,18 @@ export const PrepareProductionItemSchema = z.object({
   qty: z.number().int().positive('Quantity must be at least 1'),
 });
 
+/**
+ * One id per thing the user meant to save. The ledger refuses the same id twice,
+ * so a double click or a retry after a lost reply books nothing the second time.
+ */
+const requestId = z.string().uuid().optional();
+
 export const PrepareProductionSchema = z.object({
   items: z.array(PrepareProductionItemSchema).min(1, 'At least one product is required'),
+  /** Super Admin only: book on an earlier business day. Omitted = today. */
+  date: optionalBusinessDate,
+  remarks: z.string().trim().max(500).optional(),
+  requestId,
 });
 
 // ── Stock Adjustments (recorded by Production) ───────────────────────────────
@@ -56,7 +66,41 @@ export const CreateProductionAdjustmentSchema = z.object({
   reason: z.string().trim().min(1, 'A reason is required').max(500),
   remarks: z.string().trim().max(1000).optional(),
   approvedBy: z.string().trim().max(200).optional(),
+  /** Super Admin only: book on an earlier business day. Omitted = today. */
+  date: optionalBusinessDate,
+  requestId,
 });
+
+// ── Admin → Production Stock: edit a product's figures ───────────────────────
+//
+// The pool's version of AdminStockRowSchema. Figures are ABSOLUTE and an omitted
+// one is left alone; the server books the difference as a movement. Opening is not
+// here (it is the previous day's closing) and neither is Returned (it belongs to
+// Branch Return Stock). A reason is required, as on every pool adjustment.
+export const ADMIN_PRODUCTION_FIGURES = ['preparedToday', 'demandFulfilled', 'soldToday', 'adjustment'] as const;
+export type AdminProductionFigure = (typeof ADMIN_PRODUCTION_FIGURES)[number];
+
+const poolCount = z
+  .number({ invalid_type_error: 'Enter a number' })
+  .int('Enter a whole number')
+  .min(0, 'Cannot be negative');
+
+export const AdminProductionStockSaveSchema = z
+  .object({
+    productId: z.string().uuid('Choose a product'),
+    date: optionalBusinessDate,
+    reason: z.string().trim().min(1, 'A reason is required').max(500),
+    requestId,
+    preparedToday: poolCount.optional(),
+    demandFulfilled: poolCount.optional(),
+    soldToday: poolCount.optional(),
+    adjustment: z.number({ invalid_type_error: 'Enter a number' }).int('Enter a whole number').optional(),
+  })
+  .refine((r) => ADMIN_PRODUCTION_FIGURES.some((k) => r[k] !== undefined), {
+    message: 'Change at least one figure to save.',
+  });
+
+export type AdminProductionStockSaveInput = z.infer<typeof AdminProductionStockSaveSchema>;
 
 // ── Stock Movement History query ─────────────────────────────────────────────
 // Every filter is optional and every one is applied SERVER-side. The ledger grows

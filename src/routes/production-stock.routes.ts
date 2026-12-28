@@ -7,25 +7,109 @@ import { validate } from '../middleware/validate';
 import {
   PrepareProductionSchema,
   CreateProductionAdjustmentSchema,
+  AdminProductionStockSaveSchema,
   ProductionMovementQuerySchema,
   businessDateStr,
+  type AdminProductionStockSaveInput,
   type ProductionAdjustmentType,
 } from '../shared';
 import {
   prepareProducts,
   getProductionStockRows,
+  getAdminProductionStockRows,
+  setAdminProductionFigures,
   getProductionStockFigures,
   getProductionAvailability,
   recordProductionAdjustment,
   CorrectionUnavailableError,
 } from '../services/production-stock.service';
 import { getStockLedger, getProductDayLedger } from '../services/production-ledger.service';
+import { notify } from '../services/push.service';
 
 const db = dbFor('production-stock');
 
 export const router = Router();
 
 router.use(authenticate, requireRole('super_admin', 'production_user'));
+
+const refuse = (status: number, message: string) => Object.assign(new Error(message), { status });
+
+/**
+ * The business day a write is booked on. Production always books today; only a
+ * Super Admin may name an earlier day, and nobody a later one.
+ */
+function writeDate(req: AuthRequest, date: string | undefined): string {
+  const today = businessDateStr();
+  if (!date || date === today) return today;
+  if (req.user!.role !== 'super_admin') throw refuse(403, 'Only an admin can change stock on an earlier day.');
+  if (date > today) throw refuse(400, 'The business date cannot be in the future.');
+  return date;
+}
+
+/**
+ * Tell Production an admin changed its stock, as Branch Stock Control tells the
+ * branch. Best-effort: the movement is already booked.
+ */
+async function notifyProductionOfStockChange(req: AuthRequest, message: string): Promise<void> {
+  if (req.user!.role !== 'super_admin') return;
+  try {
+    await notify({
+      type: 'support_resolved',
+      title: 'Production Stock Updated by Admin',
+      message,
+      targetRole: 'production_user',
+      relatedId: null,
+    });
+  } catch (err) {
+    console.error('[production-stock] admin change notification failed:', err);
+  }
+}
+
+// GET /api/production-stock/admin?date= — every active product, for the admin page
+router.get('/admin', requireRole('super_admin'), async (req: AuthRequest, res, next) => {
+  try {
+    const date = typeof req.query['date'] === 'string' && req.query['date'] ? String(req.query['date']) : businessDateStr();
+    res.json({ rows: await getAdminProductionStockRows(date), date });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PATCH /api/production-stock/admin — set one product's figures for a day
+router.patch('/admin', requireRole('super_admin'), validate(AdminProductionStockSaveSchema), async (req: AuthRequest, res, next) => {
+  try {
+    const { productId, date, reason, requestId, ...figures } = req.body as AdminProductionStockSaveInput;
+    const businessDate = writeDate(req, date);
+
+    const { data: product, error } = await db.from('products').select('name').eq('id', productId).maybeSingle();
+    if (error) throw error;
+    if (!product) { res.status(404).json({ error: 'Product not found' }); return; }
+    const productName = product.name as string;
+
+    const result = await setAdminProductionFigures({
+      productId,
+      productName,
+      date: businessDate,
+      reason,
+      figures,
+      ...(requestId ? { requestId } : {}),
+      actor: { id: req.user!.uid, name: req.user!.email },
+    });
+    if (result.applied) {
+      await notifyProductionOfStockChange(
+        req,
+        `${businessDate} — ${productName}: balance ${result.before.balance} → ${result.after.balance} · ${reason}`,
+      );
+    }
+    res.json({ productId, productName, date: businessDate, ...result });
+  } catch (err) {
+    if (err instanceof CorrectionUnavailableError) {
+      res.status(503).json({ error: err.message });
+      return;
+    }
+    next(err);
+  }
+});
 
 // GET /api/production-stock?date=YYYY-MM-DD — production pool table (defaults to today)
 router.get('/', async (req: AuthRequest, res, next) => {
@@ -41,7 +125,13 @@ router.get('/', async (req: AuthRequest, res, next) => {
 // POST /api/production-stock/prepare — record "Today's Prepared Products"
 router.post('/prepare', validate(PrepareProductionSchema), async (req: AuthRequest, res, next) => {
   try {
-    const { items } = req.body as { items: { productId: string; qty: number }[] };
+    const { items, date, remarks, requestId } = req.body as {
+      items: { productId: string; qty: number }[];
+      date?: string;
+      remarks?: string;
+      requestId?: string;
+    };
+    const businessDate = writeDate(req, date);
 
     // Resolve product names server-side (names/prices are Admin-owned). One query
     // rather than N point reads.
@@ -61,8 +151,19 @@ router.post('/prepare', validate(PrepareProductionSchema), async (req: AuthReque
 
     // A fresh id per submission keeps each prep batch idempotent yet additive
     // (the ref_id half of the production_stock_history idempotency key).
-    const refId = randomUUID();
-    await prepareProducts(refId, resolved, { id: req.user!.uid, name: req.user!.email });
+    const refId = requestId ?? randomUUID();
+    await prepareProducts(
+      refId,
+      resolved,
+      { id: req.user!.uid, name: req.user!.email },
+      { businessDate, reason: remarks || null },
+    );
+    await notifyProductionOfStockChange(
+      req,
+      [`${businessDate} — ${resolved.map((i) => `${i.productName}: +${i.qty} prepared`).join(', ')}`, remarks]
+        .filter(Boolean)
+        .join(' · '),
+    );
 
     res.status(201).json({ id: refId, count: resolved.length });
   } catch (err) {
@@ -130,7 +231,10 @@ router.post('/adjustment', validate(CreateProductionAdjustmentSchema), async (re
       reason: string;
       remarks?: string;
       approvedBy?: string;
+      date?: string;
+      requestId?: string;
     };
+    const businessDate = writeDate(req, body.date);
 
     // The name is resolved here, not taken from the client — the ledger keeps a
     // name snapshot and it should read as the name at the time of the adjustment.
@@ -152,7 +256,15 @@ router.post('/adjustment', validate(CreateProductionAdjustmentSchema), async (re
       approvedBy: body.approvedBy,
       actorId: req.user!.uid,
       actorName: req.user!.email,
+      businessDate,
+      requestId: body.requestId,
     });
+    if (!result.duplicate) {
+      await notifyProductionOfStockChange(
+        req,
+        `${businessDate} — ${product.name as string}: ${body.qty > 0 ? '+' : ''}${body.qty} adjustment · ${body.reason}`,
+      );
+    }
 
     res.status(201).json(result);
   } catch (err) {

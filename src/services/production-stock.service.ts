@@ -3,6 +3,7 @@ import { dbFor, maxRows } from '../db';
 import {
   businessDateStr,
   productionStockStatus,
+  type AdminProductionStockRow,
   type ProductionStockFigures,
   type ProductionStockMovementType,
   type ProductionStockRow,
@@ -104,6 +105,7 @@ export function prepareProducts(
   refId: string,
   items: { productId: string; productName: string; qty: number }[],
   actor?: { id?: string | null; name?: string | null },
+  opts: { businessDate?: string; reason?: string | null } = {},
 ): Promise<number[]> {
   return Promise.all(
     items.map((i) =>
@@ -113,6 +115,8 @@ export function prepareProducts(
         delta: Math.abs(i.qty),
         type: 'prepare',
         refId,
+        ...(opts.businessDate ? { businessDate: opts.businessDate } : {}),
+        reason: opts.reason ?? null,
         createdBy: actor?.id ?? null,
         createdByName: actor?.name ?? null,
       }),
@@ -566,6 +570,57 @@ export async function getProductionStockWindowRows(from: string, to: string): Pr
 }
 
 /**
+ * Admin → Production Stock: every active product on one business day, including
+ * the ones sitting at zero (the production page leaves those out), so stock can be
+ * added to a product that has never moved. A discontinued product stays listed
+ * while it still carries a figure. The figures are getProductionStockRows' own.
+ */
+export async function getAdminProductionStockRows(date: string = businessDateStr()): Promise<AdminProductionStockRow[]> {
+  const [rows, products, pool] = await Promise.all([
+    getProductionStockRows(date),
+    db.from('products').select('id, name, stock_code, is_active, category_id, category_name'),
+    db.from('production_stock').select('product_id, updated_at'),
+  ]);
+  if (products.error) throw products.error;
+  if (pool.error) throw pool.error;
+
+  const catalogue = (products.data ?? []) as {
+    id: string; name: string; stock_code: string | null; is_active: boolean;
+    category_id: string | null; category_name: string | null;
+  }[];
+  const activeById = new Map(catalogue.map((p) => [p.id, p.is_active]));
+  const updatedById = new Map(
+    ((pool.data ?? []) as { product_id: string; updated_at: string | null }[]).map((p) => [p.product_id, p.updated_at]),
+  );
+
+  const listed = new Set(rows.map((r) => r.productId));
+  const resting: ProductionStockRow[] = catalogue
+    .filter((p) => p.is_active && !listed.has(p.id))
+    .map((p) => ({
+      productId: p.id,
+      stockCode: p.stock_code ?? '—',
+      productName: p.name,
+      categoryId: p.category_id,
+      categoryName: p.category_name,
+      previousMonthBalance: 0, previousMonthDemand: 0, opening: 0, preparedToday: 0, totalStock: 0,
+      branchDemand: 0, demandFulfilled: 0, soldToday: 0, returnTransferIn: 0, returned: 0,
+      adjustment: 0, balance: 0, available: 0,
+      status: productionStockStatus(0, 0),
+    }));
+
+  return [...rows, ...resting]
+    .map((r) => ({
+      ...r,
+      openingStock: r.previousMonthBalance + r.opening,
+      issued: r.demandFulfilled + r.soldToday,
+      returnedIn: r.returnTransferIn + r.returned,
+      updatedAt: updatedById.get(r.productId) ?? null,
+      isActive: activeById.get(r.productId) ?? false,
+    }))
+    .sort((a, b) => a.productName.localeCompare(b.productName));
+}
+
+/**
  * The same nine figures for ONE product — the single-product form of
  * `getProductionStockRows`, for the Support Center's stock reference and the
  * product-detail view. Same definitions, so every screen reads one number.
@@ -657,6 +712,8 @@ export interface ProductionStockCorrectionTargets {
 
 export interface ProductionStockCorrectionResult {
   applied: boolean;
+  /** The ref_id every movement of this correction carries; null when nothing moved. */
+  refId: string | null;
   before: ProductionStockFigures;
   after: ProductionStockFigures;
   movements: { type: ProductionStockMovementType; delta: number }[];
@@ -711,6 +768,7 @@ export async function applyProductionStockCorrection(params: {
 
   const result = (data ?? {}) as {
     applied?: boolean;
+    refId?: string | null;
     before?: Record<string, unknown>;
     after?: Record<string, unknown>;
     movements?: { type: ProductionStockMovementType; delta: number | string }[];
@@ -769,6 +827,7 @@ export async function applyProductionStockCorrection(params: {
 
   return {
     applied: Boolean(result.applied),
+    refId: result.refId ?? null,
     before: figures(result.before),
     after: figures(result.after),
     movements: (result.movements ?? []).map((m) => ({ type: m.type, delta: Number(m.delta) })),
@@ -800,12 +859,14 @@ export async function recordProductionAdjustment(params: {
   actorId?: string | undefined;
   actorName?: string | undefined;
   businessDate?: string | undefined;
+  /** The caller's id for this one save; the same id twice books nothing twice. */
+  requestId?: string | undefined;
 }): Promise<{ before: number; after: number; delta: number; duplicate: boolean }> {
   // A fresh ref per call. The idempotency key is (ref_id, product_id, type), and
   // reusing one would make a second, genuinely different adjustment a silent
   // no-op — the opposite of what an operator pressing Save twice deliberately
   // wants when the first was a different correction.
-  const refId = `adj:${randomUUID()}`;
+  const refId = `adj:${params.requestId ?? randomUUID()}`;
 
   const { data, error } = await db.rpc('apply_production_stock_adjustment', {
     p_product_id: params.productId,
@@ -842,6 +903,74 @@ export async function recordProductionAdjustment(params: {
     delta: Number(result.delta ?? params.qty),
     duplicate: result.status === 'duplicate',
   };
+}
+
+/**
+ * Admin → Production Stock → Edit. Sets the day's figures for one product.
+ *
+ * Reuses the two engines that already exist rather than adding a third:
+ *
+ *   · Prepared / Approved Demand / Sale go through `applyProductionStockCorrection`,
+ *     which sizes each movement against the live ledger under a row lock.
+ *   · Adjustment is booked as one signed adjustment. It is NOT sent to the
+ *     correction as a target balance: that target is the pool's running total, so
+ *     on a past date, or with a sale landing in between, it would book the wrong size.
+ *
+ * Saving the same figures again books nothing, so a retry finishes a save that
+ * stopped half way instead of repeating it.
+ */
+export async function setAdminProductionFigures(params: {
+  productId: string;
+  productName: string;
+  date: string;
+  reason: string;
+  figures: { preparedToday?: number; demandFulfilled?: number; soldToday?: number; adjustment?: number };
+  requestId?: string;
+  actor: { id: string; name: string };
+}): Promise<{ applied: boolean; before: ProductionStockFigures; after: ProductionStockFigures }> {
+  const { productId, productName, date, reason, figures, actor } = params;
+  const before = await getProductionStockFigures(productId, date);
+
+  const targets: ProductionStockCorrectionTargets = {};
+  if (figures.preparedToday !== undefined) targets.preparedToday = figures.preparedToday;
+  if (figures.demandFulfilled !== undefined) targets.approvedQty = figures.demandFulfilled;
+  if (figures.soldToday !== undefined) targets.soldToday = figures.soldToday;
+
+  let applied = false;
+  if (Object.keys(targets).length > 0) {
+    const result = await applyProductionStockCorrection({
+      productId, productName, targets, ticketId: `admin:${actor.id}`, businessDate: date,
+    });
+    applied = result.applied;
+    if (result.refId) {
+      // The correction function has no actor or reason of its own, so the rows it
+      // just wrote are labelled here. Only the labels: never a quantity.
+      const { error } = await db
+        .from('production_stock_history')
+        .update({ reason, created_by: actor.id, created_by_name: actor.name })
+        .eq('ref_id', result.refId);
+      // The stock has already moved. Failing now would report a save that did
+      // happen as one that did not.
+      if (error) console.error('[production-stock] could not label an admin correction:', error);
+    }
+  }
+
+  if (figures.adjustment !== undefined && figures.adjustment !== before.adjustment) {
+    const result = await recordProductionAdjustment({
+      productId,
+      productName,
+      qty: figures.adjustment - before.adjustment,
+      adjustmentType: 'data_correction',
+      reason,
+      actorId: actor.id,
+      actorName: actor.name,
+      businessDate: date,
+      requestId: params.requestId,
+    });
+    applied = applied || !result.duplicate;
+  }
+
+  return { applied, before, after: await getProductionStockFigures(productId, date) };
 }
 
 /**
