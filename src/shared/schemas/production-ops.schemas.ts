@@ -71,13 +71,13 @@ export const CreateProductionAdjustmentSchema = z.object({
   requestId,
 });
 
-// ── Admin → Production Stock: edit a product's figures ───────────────────────
+// ── Admin → Production Stock: edit figures in the table ──────────────────────
 //
-// The pool's version of AdminStockRowSchema. Figures are ABSOLUTE and an omitted
-// one is left alone; the server books the difference as a movement. Opening is not
-// here (it is the previous day's closing) and neither is Returned (it belongs to
-// Branch Return Stock). A reason is required, as on every pool adjustment.
-export const ADMIN_PRODUCTION_FIGURES = ['preparedToday', 'demandFulfilled', 'soldToday', 'adjustment'] as const;
+// The pool's version of AdminStockSaveSchema. Figures are ABSOLUTE and an omitted
+// one is left alone; the server books the difference as a movement. An opening edit
+// lands on the day before, as on Branch Stock Control. Returned is not here (it
+// belongs to Branch Return Stock). A reason is required, as on every pool adjustment.
+export const ADMIN_PRODUCTION_FIGURES = ['openingStock', 'preparedToday', 'demandFulfilled', 'soldToday', 'adjustment'] as const;
 export type AdminProductionFigure = (typeof ADMIN_PRODUCTION_FIGURES)[number];
 
 const poolCount = z
@@ -85,12 +85,10 @@ const poolCount = z
   .int('Enter a whole number')
   .min(0, 'Cannot be negative');
 
-export const AdminProductionStockSaveSchema = z
+export const AdminProductionStockRowSchema = z
   .object({
     productId: z.string().uuid('Choose a product'),
-    date: optionalBusinessDate,
-    reason: z.string().trim().min(1, 'A reason is required').max(500),
-    requestId,
+    openingStock: poolCount.optional(),
     preparedToday: poolCount.optional(),
     demandFulfilled: poolCount.optional(),
     soldToday: poolCount.optional(),
@@ -99,6 +97,20 @@ export const AdminProductionStockSaveSchema = z
   .refine((r) => ADMIN_PRODUCTION_FIGURES.some((k) => r[k] !== undefined), {
     message: 'Change at least one figure to save.',
   });
+
+export type AdminProductionStockRowInput = z.infer<typeof AdminProductionStockRowSchema>;
+
+/** Not all-or-nothing: the response names the rows that saved and the ones that did not. */
+export const AdminProductionStockSaveSchema = z.object({
+  date: optionalBusinessDate,
+  reason: z.string().trim().min(1, 'A reason is required').max(500),
+  requestId,
+  rows: z
+    .array(AdminProductionStockRowSchema)
+    .min(1, 'Nothing to save')
+    .max(300, 'Too many rows in one save')
+    .refine((rows) => new Set(rows.map((r) => r.productId)).size === rows.length, 'Each product can be listed once.'),
+});
 
 export type AdminProductionStockSaveInput = z.infer<typeof AdminProductionStockSaveSchema>;
 

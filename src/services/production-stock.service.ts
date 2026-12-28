@@ -10,6 +10,7 @@ import {
 } from '../shared';
 import {
   InsufficientStockError,
+  NegativeBalanceError,
   type SaleBalance,
   type SaleItem,
   type StockShortfall,
@@ -905,6 +906,11 @@ export async function recordProductionAdjustment(params: {
   };
 }
 
+/** The calendar day before a 'YYYY-MM-DD' business date. */
+function previousDay(date: string): string {
+  return new Date(Date.parse(`${date}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+}
+
 /**
  * Admin → Production Stock → Edit. Sets the day's figures for one product.
  *
@@ -915,6 +921,11 @@ export async function recordProductionAdjustment(params: {
  *   · Adjustment is booked as one signed adjustment. It is NOT sent to the
  *     correction as a target balance: that target is the pool's running total, so
  *     on a past date, or with a sale landing in between, it would book the wrong size.
+ *   · Opening is the previous day's closing, so its difference is booked there as
+ *     an adjustment, the way Branch Stock Control books an opening edit.
+ *
+ * Like a branch edit it refuses to leave a negative balance. The pool itself may
+ * already be negative, so an edit that brings such a product nearer to zero is let through.
  *
  * Saving the same figures again books nothing, so a retry finishes a save that
  * stopped half way instead of repeating it.
@@ -924,12 +935,22 @@ export async function setAdminProductionFigures(params: {
   productName: string;
   date: string;
   reason: string;
-  figures: { preparedToday?: number; demandFulfilled?: number; soldToday?: number; adjustment?: number };
+  figures: { openingStock?: number; preparedToday?: number; demandFulfilled?: number; soldToday?: number; adjustment?: number };
   requestId?: string;
   actor: { id: string; name: string };
 }): Promise<{ applied: boolean; before: ProductionStockFigures; after: ProductionStockFigures }> {
   const { productId, productName, date, reason, figures, actor } = params;
   const before = await getProductionStockFigures(productId, date);
+
+  const opening = before.previousMonthBalance + before.opening;
+  const openingDelta = (figures.openingStock ?? opening) - opening;
+  const projected =
+    before.balance + openingDelta +
+    ((figures.preparedToday ?? before.preparedToday) - before.preparedToday) -
+    ((figures.demandFulfilled ?? before.demandFulfilled) - before.demandFulfilled) -
+    ((figures.soldToday ?? before.soldToday) - before.soldToday) +
+    ((figures.adjustment ?? before.adjustment) - before.adjustment);
+  if (projected < 0 && projected < before.balance) throw new NegativeBalanceError(projected);
 
   const targets: ProductionStockCorrectionTargets = {};
   if (figures.preparedToday !== undefined) targets.preparedToday = figures.preparedToday;
@@ -955,17 +976,22 @@ export async function setAdminProductionFigures(params: {
     }
   }
 
-  if (figures.adjustment !== undefined && figures.adjustment !== before.adjustment) {
+  const adjustments = [
+    { qty: openingDelta, businessDate: previousDay(date), key: 'opening' },
+    { qty: (figures.adjustment ?? before.adjustment) - before.adjustment, businessDate: date, key: 'day' },
+  ];
+  for (const a of adjustments) {
+    if (a.qty === 0) continue;
     const result = await recordProductionAdjustment({
       productId,
       productName,
-      qty: figures.adjustment - before.adjustment,
+      qty: a.qty,
       adjustmentType: 'data_correction',
       reason,
       actorId: actor.id,
       actorName: actor.name,
-      businessDate: date,
-      requestId: params.requestId,
+      businessDate: a.businessDate,
+      requestId: params.requestId && `${params.requestId}:${a.key}`,
     });
     applied = applied || !result.duplicate;
   }

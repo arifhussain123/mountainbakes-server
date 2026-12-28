@@ -23,6 +23,7 @@ import {
   recordProductionAdjustment,
   CorrectionUnavailableError,
 } from '../services/production-stock.service';
+import { NegativeBalanceError } from '../services/stock.service';
 import { getStockLedger, getProductDayLedger } from '../services/production-ledger.service';
 import { notify } from '../services/push.service';
 
@@ -75,33 +76,54 @@ router.get('/admin', requireRole('super_admin'), async (req: AuthRequest, res, n
   }
 });
 
-// PATCH /api/production-stock/admin — set one product's figures for a day
+// PATCH /api/production-stock/admin — save edited figures for one or many products.
+// Rows are saved one by one, as on PATCH /api/stock/admin: a refused row is named
+// in `failed` while the ones that went through stay booked.
 router.patch('/admin', requireRole('super_admin'), validate(AdminProductionStockSaveSchema), async (req: AuthRequest, res, next) => {
   try {
-    const { productId, date, reason, requestId, ...figures } = req.body as AdminProductionStockSaveInput;
+    const { date, reason, requestId, rows } = req.body as AdminProductionStockSaveInput;
     const businessDate = writeDate(req, date);
 
-    const { data: product, error } = await db.from('products').select('name').eq('id', productId).maybeSingle();
+    const productIds = rows.map((r) => r.productId);
+    const { data: products, error } = await db.from('products').select('id, name').in('id', productIds);
     if (error) throw error;
-    if (!product) { res.status(404).json({ error: 'Product not found' }); return; }
-    const productName = product.name as string;
+    const nameById = new Map((products ?? []).map((p) => [p.id as string, p.name as string]));
+    const missing = productIds.filter((id) => !nameById.has(id));
+    if (missing.length) { res.status(400).json({ error: 'Product not found', details: missing }); return; }
 
-    const result = await setAdminProductionFigures({
-      productId,
-      productName,
-      date: businessDate,
-      reason,
-      figures,
-      ...(requestId ? { requestId } : {}),
-      actor: { id: req.user!.uid, name: req.user!.email },
-    });
-    if (result.applied) {
-      await notifyProductionOfStockChange(
-        req,
-        `${businessDate} — ${productName}: balance ${result.before.balance} → ${result.after.balance} · ${reason}`,
-      );
+    const saved: ({ productId: string; productName: string } & Awaited<ReturnType<typeof setAdminProductionFigures>>)[] = [];
+    const failed: { productId: string; productName: string; error: string }[] = [];
+    for (const { productId, ...figures } of rows) {
+      const productName = nameById.get(productId)!;
+      try {
+        const result = await setAdminProductionFigures({
+          productId,
+          productName,
+          date: businessDate,
+          reason,
+          figures,
+          ...(requestId ? { requestId } : {}),
+          actor: { id: req.user!.uid, name: req.user!.email },
+        });
+        saved.push({ productId, productName, ...result });
+      } catch (err) {
+        if (!(err instanceof NegativeBalanceError)) throw err;
+        failed.push({ productId, productName, error: err.message });
+      }
     }
-    res.json({ productId, productName, date: businessDate, ...result });
+    if (saved.length === 0) {
+      res.status(409).json({ error: `${failed[0]!.productName}: ${failed[0]!.error}`, saved, failed });
+      return;
+    }
+
+    const changed = saved.filter((s) => s.applied);
+    if (changed.length > 0) {
+      const detail = changed.length === 1
+        ? `${changed[0]!.productName}: balance ${changed[0]!.before.balance} → ${changed[0]!.after.balance}`
+        : `${changed.length} products`;
+      await notifyProductionOfStockChange(req, `${businessDate} — ${detail} · ${reason}`);
+    }
+    res.json({ date: businessDate, saved, failed, changedCount: changed.length });
   } catch (err) {
     if (err instanceof CorrectionUnavailableError) {
       res.status(503).json({ error: err.message });

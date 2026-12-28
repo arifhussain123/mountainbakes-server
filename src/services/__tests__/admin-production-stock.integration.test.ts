@@ -145,7 +145,7 @@ describe('Admin → Production Stock', () => {
   test('only a super admin may read or save it', async () => {
     for (const who of ['production', 'branch'] as const) {
       assert.equal((await call(who, 'GET', '/admin')).status, 403);
-      assert.equal((await call(who, 'PATCH', '/admin', { productId: BUN, preparedToday: 5, reason: 'x' })).status, 403);
+      assert.equal((await call(who, 'PATCH', '/admin', { rows: [{ productId: BUN, preparedToday: 5 }], reason: 'x' })).status, 403);
     }
     assert.equal((await movements(BUN)).length, 0);
   });
@@ -178,10 +178,13 @@ describe('Admin → Production Stock', () => {
   });
 
   test('an edit sets the figures, labels each movement, and adds up', async () => {
-    const edit = { productId: BUN, date: TODAY, reason: 'Recount', requestId: randomUUID(), preparedToday: 20, demandFulfilled: 8, soldToday: 2, adjustment: -3 };
+    const edit = {
+      date: TODAY, reason: 'Recount', requestId: randomUUID(),
+      rows: [{ productId: BUN, preparedToday: 20, demandFulfilled: 8, soldToday: 2, adjustment: -3 }],
+    };
     const first = await call('admin', 'PATCH', '/admin', edit);
     assert.equal(first.status, 200);
-    assert.deepEqual([first.body.applied, first.body.before.balance, first.body.after.balance], [true, 30, 37]);
+    assert.deepEqual([first.body.changedCount, first.body.saved[0].before.balance, first.body.saved[0].after.balance], [1, 30, 37]);
     const r = await rowOf(BUN);
     assert.deepEqual([r.openingStock, r.preparedToday, r.issued, r.returnedIn, r.adjustment, r.balance], [30, 20, 10, 0, -3, 37]);
     assert.equal(r.openingStock + r.preparedToday - r.issued + r.returnedIn + r.adjustment, r.balance);
@@ -191,14 +194,14 @@ describe('Admin → Production Stock', () => {
     assert.ok(booked.every((m) => m.reason === 'Recount' && m.created_by_name === 'admin@mb.test'));
 
     const again = await call('admin', 'PATCH', '/admin', { ...edit, requestId: randomUUID() });
-    assert.equal(again.body.applied, false);
+    assert.equal(again.body.changedCount, 0);
     assert.equal((await movements(BUN)).length, 5);
     const { rows: [pool] } = await db.query<{ balance: string }>(`select balance::text from production_stock where product_id = $1`, [BUN]);
     assert.equal(Number(pool!.balance), 37);
   });
 
   test('editing an earlier day leaves today\'s own movements alone', async () => {
-    const res = await call('admin', 'PATCH', '/admin', { productId: BUN, date: YESTERDAY, reason: 'Short count', adjustment: -4 });
+    const res = await call('admin', 'PATCH', '/admin', { date: YESTERDAY, reason: 'Short count', rows: [{ productId: BUN, adjustment: -4 }] });
     assert.equal(res.status, 200);
     assert.equal((await rowOf(BUN, YESTERDAY)).balance, 26);
     const today = await rowOf(BUN);
@@ -210,7 +213,29 @@ describe('Admin → Production Stock', () => {
     assert.equal((await call('admin', 'POST', '/adjustment', adj)).body.after, 30);
     assert.equal((await call('admin', 'POST', '/adjustment', adj)).body.duplicate, true);
     assert.equal((await call('admin', 'POST', '/adjustment', { ...adj, reason: ' ' })).status, 400);
-    assert.equal((await call('admin', 'PATCH', '/admin', { productId: BUN, preparedToday: 1 })).status, 400);
+    assert.equal((await call('admin', 'PATCH', '/admin', { rows: [{ productId: BUN, preparedToday: 1 }] })).status, 400);
     assert.equal((await rowOf(BUN)).balance, 30);
+  });
+
+  test('an opening edit lands on the day before and carries into today', async () => {
+    const res = await call('admin', 'PATCH', '/admin', { date: TODAY, reason: 'Opening recount', rows: [{ productId: BUN, openingStock: 40 }] });
+    assert.equal(res.status, 200);
+    const today = await rowOf(BUN);
+    assert.deepEqual([today.openingStock, today.adjustment, today.balance], [40, -6, 44]);
+    assert.equal((await rowOf(BUN, YESTERDAY)).balance, 40);
+    assert.equal((await movements(BUN)).at(-1)!.business_date, YESTERDAY);
+  });
+
+  test('a row that would go below zero is refused by name; the others are saved', async () => {
+    const count = (await movements(BUN)).length;
+    const res = await call('admin', 'PATCH', '/admin', {
+      date: TODAY, reason: 'Count', rows: [{ productId: BUN, soldToday: 500 }, { productId: RUSK, preparedToday: 9 }],
+    });
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.body.failed.map((f: { productName: string }) => f.productName), ['Bun']);
+    assert.equal(res.body.changedCount, 1);
+    assert.equal((await movements(BUN)).length, count);
+    assert.equal((await rowOf(RUSK)).balance, 9);
+    assert.equal((await call('admin', 'PATCH', '/admin', { reason: 'x', rows: [{ productId: BUN, soldToday: 500 }] })).status, 409);
   });
 });
