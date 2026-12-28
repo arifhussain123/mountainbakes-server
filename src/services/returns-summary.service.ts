@@ -201,14 +201,14 @@ const COLLECTIONS_RECONCILIATION_SQL = `
     left join lateral (
       select o.id from public.production_orders o
        where o.branch_id = r.branch_id
-         and o.status::text in ('awaiting_verification', 'approved')
+         and o.status::text in ('awaiting_verification', 'verified', 'approved')
          and o.submitted_at >= r.created_at
        order by o.submitted_at asc limit 1
     ) s on true
     left join lateral (
       select o.business_date from public.production_orders o
        where o.branch_id = r.branch_id
-         and o.status::text in ('awaiting_verification', 'approved')
+         and o.status::text in ('awaiting_verification', 'verified', 'approved')
          and o.submitted_at < r.created_at
        order by o.submitted_at desc limit 1
     ) pv on true

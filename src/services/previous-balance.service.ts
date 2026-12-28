@@ -5,6 +5,15 @@ import { paymentsReceivedInWindow } from './cash-transfers.service';
 const db = dbFor('previous-balance');
 
 /**
+ * The statuses of an order whose goods have gone out: sent, checked by the
+ * branch, signed off by Production. 'verified' belongs here — leaving it out
+ * made the slip skip the last delivery until Production's sign-off and bill an
+ * older one instead. The Collections export and its reconciliation chain
+ * deliveries by the same list, so they cannot disagree with the slip.
+ */
+export const DELIVERED_STATUSES = ['awaiting_verification', 'verified', 'approved'] as const;
+
+/**
  * What a branch owes for the delivery immediately preceding a given production
  * order — the figures the company copy of that order's slip prints.
  *
@@ -98,7 +107,7 @@ export async function getPreviousOrderBalance(orderId: string): Promise<Previous
     .from('production_orders')
     .select('id, demand_number, business_date, submitted_at, items:production_order_items(product_id, qty, approved_qty)')
     .eq('branch_id', order.branch_id)
-    .in('status', ['awaiting_verification', 'approved'])
+    .in('status', [...DELIVERED_STATUSES])
     .lt('submitted_at', order.submitted_at)
     .order('submitted_at', { ascending: false })
     .limit(1)

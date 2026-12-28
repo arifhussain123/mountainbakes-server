@@ -311,7 +311,7 @@ every other Finance screen.
 - **Demand create is not atomic** (header and items are separate calls), and
   the web app does not send an Idempotency-Key. This is unchanged. The Demand
   Record cannot double-count either way.
-- **`verified` orders** are still skipped by the slip's previous-order lookup
-  (D9).
+- **`verified` orders** (D9): fixed 2026-12-29. The slip's previous-order
+  lookup and the Collections chain now count them as delivered.
 - **`daily-sale-company-share.test.ts`** still fails as it did before this
   work.

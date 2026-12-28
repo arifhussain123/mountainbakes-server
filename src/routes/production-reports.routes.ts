@@ -6,7 +6,7 @@ import { businessDateStr, businessDaysAgoStr, toPaisa } from '../shared';
 import { getProductionStockWindowRows, previousMonthLabel } from '../services/production-stock.service';
 import { getReturnStockRows } from '../services/return-stock.service';
 import { genericPDF, genericExcel, genericExcelMultiSheet, genericCSV, type ExcelColumn, type ExcelSheet } from '../services/production-export.service';
-import { getPreviousOrderBalance } from '../services/previous-balance.service';
+import { DELIVERED_STATUSES, getPreviousOrderBalance } from '../services/previous-balance.service';
 import { getCollectionsReturnRows } from '../services/returns-summary.service';
 import { getCollectionsMonth, getDemandFiguresBeforeRecord, getPendingByDemand, type DemandBeforeRecordRow, type PendingOnRow } from '../services/branch-account.service';
 import { format } from 'date-fns';
@@ -1095,7 +1095,7 @@ export async function buildReport(
       let q = db
         .from('production_orders')
         .select('id, branch_id, branch_name, demand_number, business_date, submitted_at')
-        .in('status', ['awaiting_verification', 'approved'])
+        .in('status', [...DELIVERED_STATUSES])
         .gte('business_date', fromStr)
         .order('submitted_at', { ascending: true });
       if (branchId) q = q.eq('branch_id', branchId);

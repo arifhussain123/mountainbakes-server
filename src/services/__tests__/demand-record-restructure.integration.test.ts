@@ -355,6 +355,24 @@ test('Test G — the POS slip prints exactly what it printed before the migratio
   assert.deepEqual(await getPreviousOrderBalance(D2), slipBefore);
 });
 
+test('the slip bills the last delivery at every delivered status, and skips undelivered ones', async () => {
+  const { getPreviousOrderBalance } = await import('../previous-balance.service');
+  const setStatus = (s: string) =>
+    db.query(`update production_orders set status = $2::branch_production_order_status where id = $1`, [D1, s]);
+  try {
+    for (const s of ['awaiting_verification', 'verified', 'approved']) {
+      await setStatus(s);
+      assert.equal((await getPreviousOrderBalance(D2))!.previous?.demandNumber, 'DMD-000123', s);
+    }
+    for (const s of ['pending', 'rejected']) {
+      await setStatus(s);
+      assert.equal((await getPreviousOrderBalance(D2))!.previous, null, s);
+    }
+  } finally {
+    await setStatus('approved');
+  }
+});
+
 test('Test C — a later % change leaves recorded demands as they were; a new demand takes the new %', async () => {
   await db.query(`update branches set company_share_pct = 70 where id = $1`, [ALIABAD]);
   assert.equal((await rowOf(D1)).companyShare, 34240);
