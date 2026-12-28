@@ -25,7 +25,11 @@ export const DELIVERED_STATUSES = ['awaiting_verification', 'verified', 'approve
  * windows, no drift between the slip and the spreadsheet.
  */
 export interface PreviousOrderBalance {
-  previous: { demandNumber: string; date: string } | null;
+  /**
+   * `requiredDate` is the date the slip prints. Null on a demand that predates
+   * the field: the slip then shows a dash, never the order date in its place.
+   */
+  previous: { demandNumber: string; date: string; requiredDate: string | null } | null;
   /**
    * What the previous demand was ASKED for — its lines at requested quantity.
    *
@@ -105,7 +109,7 @@ export async function getPreviousOrderBalance(orderId: string): Promise<Previous
   // 'rejected' never will, so both are skipped when walking back.
   const { data: prev, error: prevErr } = await db
     .from('production_orders')
-    .select('id, demand_number, business_date, submitted_at, items:production_order_items(product_id, qty, approved_qty)')
+    .select('id, demand_number, business_date, required_date, submitted_at, items:production_order_items(product_id, qty, approved_qty)')
     .eq('branch_id', order.branch_id)
     .in('status', [...DELIVERED_STATUSES])
     .lt('submitted_at', order.submitted_at)
@@ -264,7 +268,7 @@ export async function getPreviousOrderBalance(orderId: string): Promise<Previous
   const amountToCollect = companyShareValue - returnsValue - discountsValue;
 
   return {
-    previous: { demandNumber: prev.demand_number, date: prev.business_date },
+    previous: { demandNumber: prev.demand_number, date: prev.business_date, requiredDate: prev.required_date ?? null },
     orderedValue,
     deliveredValue,
     companySharePct,

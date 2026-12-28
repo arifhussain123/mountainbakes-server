@@ -373,6 +373,19 @@ test('the slip bills the last delivery at every delivered status, and skips unde
   }
 });
 
+test('the slip carries the previous order\'s required date, and null when it has none', async () => {
+  const { getPreviousOrderBalance } = await import('../previous-balance.service');
+  const { rows } = await db.query<{ d: string | null }>(`select required_date::text as d from production_orders where id = $1`, [D1]);
+  try {
+    await db.query(`update production_orders set required_date = '2026-10-03' where id = $1`, [D1]);
+    assert.deepEqual((await getPreviousOrderBalance(D2))!.previous, { demandNumber: 'DMD-000123', date: '2026-10-01', requiredDate: '2026-10-03' });
+    await db.query(`update production_orders set required_date = null where id = $1`, [D1]);
+    assert.equal((await getPreviousOrderBalance(D2))!.previous!.requiredDate, null);
+  } finally {
+    await db.query(`update production_orders set required_date = $2 where id = $1`, [D1, rows[0]!.d]);
+  }
+});
+
 test('Test C — a later % change leaves recorded demands as they were; a new demand takes the new %', async () => {
   await db.query(`update branches set company_share_pct = 70 where id = $1`, [ALIABAD]);
   assert.equal((await rowOf(D1)).companyShare, 34240);
