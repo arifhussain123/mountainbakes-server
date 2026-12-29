@@ -579,14 +579,14 @@ export async function getProductionStockWindowRows(from: string, to: string): Pr
 export async function getAdminProductionStockRows(date: string = businessDateStr()): Promise<AdminProductionStockRow[]> {
   const [rows, products, pool] = await Promise.all([
     getProductionStockRows(date),
-    db.from('products').select('id, name, stock_code, is_active, category_id, category_name'),
+    db.from('products').select('id, name, stock_code, is_active, is_special, category_id, category_name'),
     db.from('production_stock').select('product_id, updated_at'),
   ]);
   if (products.error) throw products.error;
   if (pool.error) throw pool.error;
 
   const catalogue = (products.data ?? []) as {
-    id: string; name: string; stock_code: string | null; is_active: boolean;
+    id: string; name: string; stock_code: string | null; is_active: boolean; is_special: boolean;
     category_id: string | null; category_name: string | null;
   }[];
   const activeById = new Map(catalogue.map((p) => [p.id, p.is_active]));
@@ -596,7 +596,8 @@ export async function getAdminProductionStockRows(date: string = businessDateStr
 
   const listed = new Set(rows.map((r) => r.productId));
   const resting: ProductionStockRow[] = catalogue
-    .filter((p) => p.is_active && !listed.has(p.id))
+    // A Special Order item is its branch's own, never Production's stock.
+    .filter((p) => p.is_active && !p.is_special && !listed.has(p.id))
     .map((p) => ({
       productId: p.id,
       stockCode: p.stock_code ?? '—',

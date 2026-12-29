@@ -215,12 +215,14 @@ before(async () => {
   const { router } = await import('../../routes/special-orders.routes');
   const { router: productsRouter } = await import('../../routes/products.routes');
   const { router: ordersRouter } = await import('../../routes/orders.routes');
+  const { router: stockRouter } = await import('../../routes/stock.routes');
   const { errorHandler } = await import('../../middleware/errorHandler');
   const app = express();
   app.use(express.json());
   app.use('/api/special-orders', router);
   app.use('/api/products', productsRouter);
   app.use('/api/orders', ordersRouter);
+  app.use('/api/stock', stockRouter);
   app.use(errorHandler);
   server = app.listen(0);
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -264,6 +266,19 @@ describe('history: records made under the old workflow', () => {
     // Narrowing by another branch does not widen a branch's own scope.
     const forced = await call('branch-b', 'GET', `/api/special-orders?history=1&branchId=${BRANCH_A}`);
     assert.deepEqual(forced.body.orders.map((o: { orderNumber: string }) => o.orderNumber), ['OLD-2']);
+  });
+
+  test("an old item in branch stock shows to its branch, never in Admin's stock list", async () => {
+    const names = async (as: string) => {
+      const { status, body } = await call(as, 'GET', `/api/stock?branchId=${BRANCH_A}`);
+      assert.equal(status, 200, JSON.stringify(body));
+      return (body.rows as { productName: string }[]).map((r) => r.productName);
+    };
+    assert.ok((await names('branch-a')).some((n) => n.startsWith('Old Stocked Cake')));
+    const { rows } = await db.query<{ name: string }>('select name from products where is_special');
+    const admin = await names('admin');
+    assert.ok(admin.length > 0);
+    assert.deepEqual(admin.filter((n) => rows.some((r) => r.name === n)), []);
   });
 
   test('an old item still in branch stock is sold at the till as before, and gets its Branch Product ID', async () => {

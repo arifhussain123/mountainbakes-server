@@ -192,7 +192,14 @@ router.get('/', async (req: AuthRequest, res, next) => {
     const date = (req.query['date'] as string | undefined) || businessDateStr();
     const activityOnly = ['1', 'true'].includes(String(req.query['activityOnly'] ?? '').toLowerCase());
     const rows = await computeStockRows(branchId, date, { activityOnly });
-    res.json({ date, rows });
+    if (isBranchRole(req.user!.role)) { res.json({ date, rows }); return; }
+
+    // A Special Order item is its branch's own: the branch sees and sells what it
+    // still holds, and Admin's list does not carry it.
+    const { data: special, error } = await db.from('products').select('id').eq('is_special', true);
+    if (error) throw error;
+    const specialIds = new Set(((special ?? []) as { id: string }[]).map((p) => p.id));
+    res.json({ date, rows: rows.filter((r) => !specialIds.has(r.productId)) });
   } catch (err) {
     next(err);
   }

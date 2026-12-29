@@ -225,7 +225,7 @@ router.get('/branch-stock', async (_req, res, next) => {
     const [stockRes, branchesRes, productsRes] = await Promise.all([
       db.from('stock').select('branch_id, product_id, balance'),
       db.from('branches').select('id, name').eq('is_active', true),
-      db.from('products').select('id, name').eq('is_active', true),
+      db.from('products').select('id, name').eq('is_active', true).eq('is_special', false),
     ]);
     for (const r of [stockRes, branchesRes, productsRes]) {
       if (r.error) throw r.error;

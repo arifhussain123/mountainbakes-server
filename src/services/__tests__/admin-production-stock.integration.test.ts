@@ -84,7 +84,7 @@ before(async () => {
       role user_role, branch_id uuid, branch_name text,
       status user_status not null default 'active', must_change_password boolean default false);
     create type branch_production_order_status as enum ('pending', 'awaiting_verification', 'verified', 'approved', 'rejected', 'cancelled');
-    create table products (id uuid primary key, name text not null, stock_code text, is_active boolean default true, category_id uuid, category_name text);
+    create table products (id uuid primary key, name text not null, stock_code text, is_active boolean default true, is_special boolean not null default false, category_id uuid, category_name text);
     create table production_orders (id uuid primary key default gen_random_uuid(), status branch_production_order_status not null, business_date date);
     create table production_order_items (
       id uuid primary key default gen_random_uuid(), production_order_id uuid not null references production_orders(id), product_id uuid,
@@ -155,6 +155,16 @@ describe('Admin → Production Stock', () => {
     assert.equal(status, 200);
     assert.deepEqual(body.rows.map((r: { productName: string }) => r.productName), ['Bun', 'Rusk']);
     assert.equal(body.rows[0].status, 'out');
+  });
+
+  test("a Special Order item is the branch's own and is never listed", async () => {
+    const id = '00000000-0000-4000-8000-0000000005ec';
+    await db.query(`insert into products (id, name, stock_code, is_special) values ($1, 'Birthday cake', 'STK-SPEC', true)`, [id]);
+    const { status, body } = await call('admin', 'GET', '/admin');
+    assert.equal(status, 200);
+    assert.ok(body.rows.length > 0);
+    assert.equal(body.rows.some((r: { productId: string }) => r.productId === id), false);
+    await db.query('delete from products where id = $1', [id]);
   });
 
   test('stock added on an earlier day becomes today\'s opening; sent twice it counts once', async () => {
