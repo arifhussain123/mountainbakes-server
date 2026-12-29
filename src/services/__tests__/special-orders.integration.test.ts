@@ -1,124 +1,35 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { PGlite } from '@electric-sql/pglite';
+const { pg_trgm } = require('@electric-sql/pglite/contrib/pg_trgm') as { pg_trgm: import('@electric-sql/pglite').Extension };
 import { PrismaPGlite } from 'pglite-prisma-adapter';
 import { dbFor } from '../../db';
 import { setPrisma } from '../../db/prisma';
 import { usePglite } from '../../db/testing';
 import { PrismaClient } from '../../generated/prisma/client';
 import { signAccessToken } from '../auth/tokens';
-import { CreateProductionOrderSchema, CreateSpecialOrderSchema, VerifySpecialOrderSchema } from '../../shared';
+import { CreateProductionOrderSchema, businessDateStr } from '../../shared';
 
 /**
- * Special Orders, end to end, against the REAL SQL and the REAL routes.
+ * Special Orders, end to end, against the REAL schema and the REAL routes.
  *
- * pglite runs migrations 142–145 (and 84's idempotency functions, and
- * migration 89's `apply_production_stock_movement`, lifted verbatim) over stub
- * tables. The Express router from special-orders.routes.ts is mounted on a local
- * server whose database calls run in that database through the real query
- * layer (src/db), so every assertion below goes through the same middleware,
- * schema, SQL, RPC and ledger write production does. Nothing here recomputes stock: the tests set an order up and read the
- * ledger back.
+ * pglite runs every migration. Special Orders made under the OLD workflow — in
+ * Production Stock, in branch stock, sold at the till — are written just before
+ * the last one, which has to link them to their branch without moving a figure.
  *
- * Offline creation and sync-after-reconnect are the mobile queue's half of the
- * contract and are tested there; what the server owes that queue — one order per
- * Idempotency-Key however often it is re-sent — is tested here.
+ * The rule under test: a Special Order belongs to its branch. Nothing here may
+ * write `products`, `production_stock`, `production_stock_history`, `stock` or
+ * `stock_history`, so most tests end by comparing those tables with themselves.
  */
 
-const MIGRATIONS = join(__dirname, '../../../db/history/migrations');
-const read = (file: string) => readFileSync(join(MIGRATIONS, file), 'utf8');
-
-const STUBS = `
-  create role anon; create role authenticated; create role service_role;
-  create schema app;
-  create function app.touch_updated_at() returns trigger language plpgsql as $$
-    begin new.updated_at := now(); return new; end $$;
-  create function app.is_super_admin() returns boolean language sql as $$ select false $$;
-  create function app.jwt_branch_id() returns uuid language sql as $$ select null::uuid $$;
-  create type branch_production_order_status as enum
-    ('pending', 'awaiting_verification', 'verified', 'approved', 'rejected', 'cancelled');
-  create type production_stock_movement_type as enum
-    ('prepare', 'transfer_out', 'return_in', 'sale', 'adjustment', 'return_transfer');
-  create type attachment_entity as enum
-    ('production_order_demand', 'production_order_verification', 'production_order_special_item');
-  create type stock_movement_type as enum ('sale', 'production', 'return', 'adjustment');
-  create table counters (id text primary key, count bigint not null);
-  -- Read on the way into every request, by the session-revocation check and
-  -- the business-day check. Left empty: nothing revoked, no day closed.
-  create table login_sessions (id uuid primary key default gen_random_uuid(), auth_session_id uuid, revoked_at timestamptz);
-  create table business_day_closures (business_date date primary key, status text not null);
-  create table branches (id uuid primary key default gen_random_uuid(), name text);
-  -- As much of an account as signing a request in reads (migration 149 adds
-  -- the session tables on top).
-  create type user_role as enum ('super_admin', 'branch_manager', 'production_user', 'finance_admin', 'finance_manager', 'accountant', 'finance_auditor');
-  create type user_status as enum ('active', 'inactive', 'suspended');
-  create table users (
-    id uuid primary key default gen_random_uuid(), email text, display_name text, username text,
-    role user_role, branch_id uuid, branch_name text,
-    status user_status not null default 'active', must_change_password boolean default false);
-  create table products (
-    id uuid primary key default gen_random_uuid(), name text not null,
-    price numeric not null default 0, is_active boolean not null default true,
-    is_special boolean not null default false);
-  create unique index products_special_name_key on products (lower(trim(name))) where is_special;
-  create table production_stock (product_id uuid primary key, product_name text, balance numeric not null default 0);
-  create sequence test_txn_seq;
-  create table production_stock_history (
-    id uuid primary key default gen_random_uuid(), product_id uuid not null, product_name text,
-    type production_stock_movement_type not null, delta numeric not null,
-    balance_after numeric not null default 0, ref_id text, business_date date not null,
-    branch_id uuid, production_order_id uuid, created_by uuid, created_by_name text,
-    reason text, remarks text, metadata jsonb,
-    transaction_no text default ('STK-TEST-' || nextval('test_txn_seq')),
-    created_at timestamptz not null default now(),
-    unique (ref_id, product_id, type));
-  create table stock (
-    id uuid primary key default gen_random_uuid(), branch_id uuid not null, product_id uuid not null,
-    product_name text, balance numeric not null default 0, unique (branch_id, product_id));
-  create table stock_history (
-    id uuid primary key default gen_random_uuid(), branch_id uuid not null, product_id uuid not null,
-    product_name text, type stock_movement_type not null, delta numeric not null,
-    balance_after numeric not null default 0, ref_id text, business_date date not null,
-    unique (ref_id, product_id, type));
-  create table production_orders (
-    id uuid primary key default gen_random_uuid(), branch_id uuid,
-    status branch_production_order_status not null default 'pending');
-  create table production_order_items (
-    id uuid primary key default gen_random_uuid(), production_order_id uuid not null,
-    product_id uuid, product_name text, qty numeric not null, approved_qty numeric,
-    is_special boolean not null default false, line_no integer);
-  create table attachments (
-    id uuid primary key default gen_random_uuid(), entity attachment_entity not null,
-    entity_id uuid, storage_path text not null, mime_type text not null default 'image/webp',
-    size_bytes integer not null default 1, width integer, height integer,
-    uploaded_by uuid, uploaded_by_name text, bound_at timestamptz,
-    created_at timestamptz not null default now());
-  create table notifications (
-    id uuid primary key default gen_random_uuid(), type text, title text, message text,
-    target_user_id uuid, target_role text, branch_id uuid, related_id uuid);
-`;
-
-/** `apply_production_stock_movement` exactly as migration 89 defines it. */
-function ledgerWriteFromMigration89(): string {
-  const sql = read('20260826000089_production_stock_ledger_audit.sql');
-  const start = sql.indexOf('create or replace function public.apply_production_stock_movement(');
-  const end = sql.indexOf('$$;', start) + 3;
-  assert.ok(start > 0 && end > start, 'apply_production_stock_movement not found in migration 89');
-  return sql.slice(start, end);
-}
-
-/** `apply_stock_movement` (branch stock) exactly as migration 12 defines it. */
-function branchLedgerWriteFromMigration12(): string {
-  const sql = read('20260719000012_stock_functions.sql');
-  const start = sql.indexOf('create or replace function public.apply_stock_movement(');
-  const end = sql.indexOf('$$;', start) + 3;
-  assert.ok(start > 0 && end > start, 'apply_stock_movement not found in migration 12');
-  return sql.slice(start, end);
-}
+const PRISMA = join(__dirname, '../../../prisma/migrations');
+const THIS = '20261229000001_special_orders_branch_owned';
+const MIGRATIONS = readdirSync(PRISMA).filter((m) => /^\d/.test(m)).sort();
+const sqlOf = (m: string) => readFileSync(join(PRISMA, m, 'migration.sql'), 'utf8');
 
 let db: PGlite;
 let server: Server;
@@ -155,8 +66,8 @@ async function call(as: string, method: string, path: string, body?: unknown, he
 /** A staged (unbound) photo, as POST /api/attachments would leave it. */
 async function stagePhoto(as: string, entity: string): Promise<string> {
   const { rows } = await db.query<{ id: string }>(
-    `insert into attachments (entity, storage_path, uploaded_by)
-     values ($1, $2, $3) returning id`,
+    `insert into attachments (entity, storage_path, uploaded_by, mime_type, size_bytes)
+     values ($1, $2, $3, 'image/webp', 1) returning id`,
     [entity, `${entity}/${Math.random().toString(36).slice(2)}.webp`, ACTORS[as]!.id],
   );
   return rows[0]!.id;
@@ -184,57 +95,99 @@ const prepare = (id: string, body?: unknown) => call('production', 'PUT', `/api/
 /** The branch's Verify & Approve, with a freshly staged photo. */
 async function verify(as: string, id: string, items?: { itemId: string; receivedQty: number }[], headers: Record<string, string> = {}) {
   const photo = await stagePhoto(as, 'special_order_verification');
-  const res = await call(as, 'PUT', `/api/special-orders/${id}/verify`, { attachmentIds: [photo], ...(items ? { items } : {}) }, headers);
+  const res = await call(as, 'PUT', `/api/special-orders/${id}/verify`, { attachmentIds: [photo], paymentMethod: 'cash', ...(items ? { items } : {}) }, headers);
   return { res, photo };
 }
 
-/** Prepared in full by Production, then verified in full by the branch. */
-async function prepareAndVerify(as: string, id: string): Promise<string> {
-  assert.equal((await prepare(id)).status, 200);
-  const { res, photo } = await verify(as, id);
-  assert.equal(res.status, 200, JSON.stringify(res.body));
-  return photo;
-}
-
-// ── Ledger readers ───────────────────────────────────────────────────────────
+// ── What must never move ─────────────────────────────────────────────────────
 const num = async (sql: string, params: unknown[] = []) =>
   Number((await db.query<{ n: string | number }>(sql, params)).rows[0]!.n);
-const ledgerRows = () => num(`select count(*) as n from production_stock_history`);
-const productsOf = `(select product_id from special_order_items where lower(item_name) = lower($1))`;
-/** What Production Stock holds for an item right now (net of everything). */
-const poolFor = (name: string) =>
-  num(`select coalesce(sum(balance), 0) as n from production_stock where product_id in ${productsOf}`, [name]);
-/** How much was ADDED to Production Stock for an item — the 'prepare' movements. */
-const preparedFor = (name: string) =>
-  num(`select coalesce(sum(delta), 0) as n from production_stock_history
-        where type = 'prepare' and product_id in ${productsOf}`, [name]);
-/** What one branch's own stock holds for an item. */
-const branchStockFor = (branchId: string, name: string) =>
-  num(`select coalesce(sum(balance), 0) as n from stock
-        where branch_id = $2 and product_id in ${productsOf}`, [name, branchId]);
-const branchLedgerRows = () => num(`select count(*) as n from stock_history`);
-const demandRows = () =>
-  num(`select (select count(*) from production_orders) + (select count(*) from production_order_items) as n`);
+/** Admin items, Production Stock, branch stock and demand — whole rows, as text. */
+async function protectedRecords(): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  for (const t of ['products', 'product_price_history', 'production_stock', 'production_stock_history', 'stock', 'stock_history', 'production_orders', 'production_order_items']) {
+    const { rows } = await db.query<{ h: string }>(`select count(*) || ':' || coalesce(md5(string_agg(t::text, '|' order by t::text)), '') as h from ${t} t`);
+    out[t] = rows[0]!.h;
+  }
+  out['stock_numbers'] = String(await num(`select coalesce(max(count), 0) as n from counters where id = 'stock'`));
+  return out;
+}
+interface SaleRow { id: string; order_number: string; branch_id: string; subtotal: string; tax_amount: string; grand_total: string; payment_method: string; status: string; notes: string; created_by_name: string; business_date: string }
+const salesOf = async (specialOrderId: string) =>
+  (await db.query<SaleRow>(`select *, business_date::text as business_date from orders where special_order_id = $1`, [specialOrderId])).rows;
+
+let historyBefore: unknown;
+let protectedBefore: Record<string, string>;
+
+/** Every past sale and Special Order figure, without the columns this work adds. */
+const history = async () => (await db.query(`
+  select o.id, o.order_number, o.branch_id, o.subtotal, o.discount_total, o.grand_total, o.payment_method, o.business_date, o.created_at, o.updated_at,
+         i.id as line_id, i.product_id, i.product_name, i.qty, i.unit_price, i.line_total
+    from orders o join order_items i on i.order_id = o.id order by o.order_number, i.line_no`)).rows;
+
+/**
+ * OLD-1 (branch A): two lines, both received; one sold at the till, one still in stock.
+ * OLD-2 (branch B): prepared, never received — still in Production Stock.
+ * …and one special item with no order behind it.
+ */
+async function seedOldWorkflow() {
+  const product = async (name: string, special = true) =>
+    (await db.query<{ id: string }>(`insert into products (name, price, is_special) values ($1, 1500, $2) returning id`, [name, special])).rows[0]!.id;
+  const move = (fn: string, args: string) => db.query(`select ${fn}(${args})`);
+  await product('Catalogue Cake', false);
+  await product('Orphan Cake');
+  for (const [n, branch, names] of [['OLD-1', BRANCH_A, ['Old Sold Cake', 'Old Stocked Cake']], ['OLD-2', BRANCH_B, ['Old Refused Cake']]] as const) {
+    const id = (await db.query<{ id: string }>(
+      `insert into special_orders (order_number, branch_id, branch_name, business_date, status, created_by_name, submitted_at, verified_at)
+       values ($1, $2, 'x', '2026-10-05', 'approved', 'old@mb.test', '2026-10-05T10:00:00Z', '2026-10-06T10:00:00Z') returning id`, [n, branch])).rows[0]!.id;
+    for (const [k, name] of names.entries()) {
+      const p = await product(`${name} — ${n}/${k + 1}`);
+      const received = n === 'OLD-1' ? 1 : 0;
+      await db.query(`insert into special_order_items (special_order_id, product_id, item_name, qty, amount, line_no, prepared_qty, verified_qty)
+                      values ($1, $2, $3, 1, 1500, $4, 1, $5)`, [id, p, name, k + 1, received]);
+      await move('apply_production_stock_movement', `p_product_id => '${p}', p_product_name => '${name}', p_delta => 1, p_type => 'prepare', p_ref_id => '${n}/${k + 1}', p_business_date => '2026-10-05'`);
+      if (!received) continue;
+      await move('apply_production_stock_movement', `p_product_id => '${p}', p_product_name => '${name}', p_delta => -1, p_type => 'transfer_out', p_ref_id => '${n}/${k + 1}', p_business_date => '2026-10-06'`);
+      await move('apply_stock_movement', `p_branch_id => '${branch}', p_product_id => '${p}', p_product_name => '${name}', p_delta => 1, p_type => 'production', p_ref_id => '${n}/${k + 1}', p_business_date => '2026-10-06'`);
+      if (name === 'Old Sold Cake') await tillSale(branch, p, name, 'MB-OLD-1');
+    }
+  }
+}
+
+/** A sale through commit_sale, as POST /api/orders/pos makes it. */
+async function tillSale(branch: string, productId: string, name: string, number: string) {
+  const { rows } = await db.query<{ r: { status: string } }>(`select commit_sale($1::jsonb, $2::jsonb, $3::uuid, '2026-10-07') as r`, [
+    JSON.stringify({ orderNumber: number, branchName: 'x', customerName: 'Walking Customer', subtotal: 1500, grandTotal: 1500, paymentMethod: 'cash', status: 'delivered' }),
+    JSON.stringify([{ productId, productName: name, unitPrice: 1500, qty: 1, lineTotal: 1500 }]), branch]);
+  assert.equal(rows[0]!.r.status, 'ok');
+}
 
 before(async () => {
   process.env['JWT_SECRET'] = 'special-orders-test-secret-that-is-long-enough';
   process.env['FILES_S3_BUCKET'] = 'test-bucket';
   process.env['PUBLIC_API_URL'] = 'https://api.test';
 
-  db = new PGlite();
-  await db.exec(STUBS);
-  await db.exec(ledgerWriteFromMigration89());
-  await db.exec(branchLedgerWriteFromMigration12());
-  await db.exec(read('20260818000084_idempotency_keys.sql'));
-  // 142 in its own transaction, as `db push` runs it: the enum value has to be
-  // committed before anything can use it.
-  await db.exec(`begin;${read('20261005000142_special_order_verification_enum.sql')}commit;`);
-  await db.exec(`begin;${read('20261005000143_special_orders.sql')}commit;`);
-  await db.exec(`begin;${read('20261005000144_special_order_delivers_to_branch.sql')}commit;`);
-  await db.exec(`begin;${read('20261005000145_special_order_prepared_and_verified.sql')}commit;`);
-  await db.exec(`begin;${read('20261009000149_custom_auth.sql')}commit;`);
+  db = new PGlite({ extensions: { pg_trgm } });
+  await db.exec(`create extension pg_trgm; create schema app;
+    create role anon; create role authenticated; create role service_role; create role mb_api;`);
+  for (const m of MIGRATIONS.filter((x) => x < THIS)) {
+    await db.exec(sqlOf(m));
+    if (m === '0_baseline') await db.exec('reset search_path');
+  }
+  await db.exec(`insert into counters (id, count) values ('users', 0), ('demand', 0), ('expenses', 0), ('finance_queries', 0), ('price_history', 0), ('special_events', 0), ('stock', 0), ('support', 0),
+    ('special_order', 100), ('orders', 500) on conflict (id) do update set count = excluded.count`);
+  await db.query(`insert into branches (id, name, slug) values ($1, 'DHA Branch', 'dha-branch'), ($2, 'Gulshan Branch', 'gulshan-branch')`, [BRANCH_A, BRANCH_B]);
+  for (const a of Object.values(ACTORS)) {
+    await db.query(
+      `insert into users (id, email, display_name, role, branch_id, branch_name) values ($1, $2, $2, $3, $4, $5)`,
+      [a.id, a.email, a.role, a.branchId, a.branchName],
+    );
+  }
+  await seedOldWorkflow();
+  historyBefore = await history();
+  protectedBefore = await protectedRecords();
+  for (const m of MIGRATIONS.filter((x) => x >= THIS)) await db.exec(sqlOf(m));
 
-  await db.query(`insert into branches (id, name) values ($1, 'DHA Branch'), ($2, 'Gulshan Branch')`, [BRANCH_A, BRANCH_B]);
   await usePglite(db);
   const prisma = new PrismaClient({ adapter: new PrismaPGlite(db) });
   setPrisma(prisma);
@@ -242,10 +195,6 @@ before(async () => {
   // Each actor is a real account with a real session, and the token they send
   // is one the API signed — requests go through `authenticate` as they do live.
   for (const [name, a] of Object.entries(ACTORS)) {
-    await db.query(
-      `insert into users (id, email, role, branch_id, branch_name) values ($1, $2, $3, $4, $5)`,
-      [a.id, a.email, a.role, a.branchId, a.branchName],
-    );
     const session = await prisma.auth_sessions.create({
       data: { user_id: a.id, client: 'web', expires_at: new Date(Date.now() + 3_600_000) },
       select: { id: true },
@@ -265,11 +214,13 @@ before(async () => {
   const express = (await import('express')).default;
   const { router } = await import('../../routes/special-orders.routes');
   const { router: productsRouter } = await import('../../routes/products.routes');
+  const { router: ordersRouter } = await import('../../routes/orders.routes');
   const { errorHandler } = await import('../../middleware/errorHandler');
   const app = express();
   app.use(express.json());
   app.use('/api/special-orders', router);
   app.use('/api/products', productsRouter);
+  app.use('/api/orders', ordersRouter);
   app.use(errorHandler);
   server = app.listen(0);
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -280,564 +231,327 @@ after(async () => {
   await db?.close();
 });
 
-describe('raising a Special Order', () => {
-  test('1–4. one order, several rows, each with its own amount → sent to Production', async () => {
-    const { id, orderNumber } = await raise('branch-a', [
-      line('Name Cake — Blue Writing', 1, 300, { description: 'Blue writing' }),
-      line('Custom Cake Decoration', 2, 500),
+describe('history: records made under the old workflow', () => {
+  test('no sale, stock, Production or Admin figure moved, and nothing was duplicated', async () => {
+    assert.deepEqual(await history(), historyBefore);
+    assert.deepEqual(await protectedRecords(), protectedBefore);
+  });
+
+  test('every past line and its sale carry a Product ID of the branch that raised it', async () => {
+    const { rows } = await db.query<Record<string, unknown>>(`
+      select i.item_name, p.product_code, p.branch_id = o.branch_id as own, p.legacy_product_id = i.product_id as linked, s.branch_product_code
+        from special_order_items i join special_orders o on o.id = i.special_order_id join branch_special_products p on p.id = i.branch_product_id
+        left join order_items s on s.branch_product_id = p.id where o.order_number like 'OLD-%' order by o.order_number, i.line_no`);
+    assert.deepEqual(rows, [
+      { item_name: 'Old Sold Cake', product_code: 'DHA-BRANCH-SP-0001', own: true, linked: true, branch_product_code: 'DHA-BRANCH-SP-0001' },
+      { item_name: 'Old Stocked Cake', product_code: 'DHA-BRANCH-SP-0002', own: true, linked: true, branch_product_code: null },
+      { item_name: 'Old Refused Cake', product_code: 'GULSHAN-BRANCH-SP-0001', own: true, linked: true, branch_product_code: null },
     ]);
+  });
+
+  test('what cannot be tied to a branch is reported, not guessed', async () => {
+    const { rows } = await db.query<{ reason: string; name: string }>(`select reason, name from special_order_review order by reason`);
+    assert.deepEqual(rows, [{ reason: 'left_in_production_stock', name: 'Old Refused Cake' }, { reason: 'product_without_order', name: 'Orphan Cake' }]);
+  });
+
+  test('each branch reads its own history, with the sale; the other branch does not', async () => {
+    const read = async (as: string) => (await call(as, 'GET', '/api/special-orders?history=1')).body.orders as any[]; // eslint-disable-line @typescript-eslint/no-explicit-any
+    const a = await read('branch-a');
+    assert.deepEqual(a.map((o) => o.orderNumber), ['OLD-1']);
+    assert.deepEqual(a[0].sales.map((x: { orderNumber: string }) => x.orderNumber), ['MB-OLD-1']);
+    assert.equal(a[0].items[0].productCode, 'DHA-BRANCH-SP-0001');
+    assert.deepEqual((await read('branch-b')).map((o) => o.orderNumber), ['OLD-2']);
+    // Narrowing by another branch does not widen a branch's own scope.
+    const forced = await call('branch-b', 'GET', `/api/special-orders?history=1&branchId=${BRANCH_A}`);
+    assert.deepEqual(forced.body.orders.map((o: { orderNumber: string }) => o.orderNumber), ['OLD-2']);
+  });
+
+  test('an old item still in branch stock is sold at the till as before, and gets its Branch Product ID', async () => {
+    const listed = await call('branch-a', 'GET', '/api/products?sellable=true');
+    const stocked = listed.body.products.find((p: { name: string }) => p.name.startsWith('Old Stocked Cake'));
+    assert.ok(stocked, 'still offered at the till');
+    await tillSale(BRANCH_A, stocked.id, 'Old Stocked Cake', 'MB-OLD-2');
+    const { rows } = await db.query<{ c: string }>(`select branch_product_code as c from order_items i join orders o on o.id = i.order_id where o.order_number = 'MB-OLD-2'`);
+    assert.deepEqual(rows, [{ c: 'DHA-BRANCH-SP-0002' }]);
+  });
+});
+
+describe('raising and correcting a Special Order', () => {
+  test('it is saved under the branch, with a Product ID of that branch, and reaches Production', async () => {
+    const before = await protectedRecords();
+    const { id, orderNumber } = await raise('branch-a', [line('Name Cake', 1, 300, { description: 'Blue writing' }), line('Custom Decoration', 2, 500)]);
     assert.match(orderNumber, /^SO-\d{6}$/);
-
     const order = await orderFor('branch-a', id);
-    assert.equal(order.status, 'pending');
-    assert.equal(order.branchId, BRANCH_A);
-    assert.equal(order.createdByName, 'a@mb.test');
-    assert.ok(order.submittedAt);
-    assert.deepEqual(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      order.items.map((i: any) => [i.itemName, i.qty, i.amount, i.description]),
-      [['Name Cake — Blue Writing', 1, 300, 'Blue writing'], ['Custom Cake Decoration', 2, 500, '']],
-    );
-    // The total is the sum of the rows' amounts — not amount × qty.
-    assert.equal(order.totalAmount, 800);
-  });
+    assert.deepEqual([order.status, order.branchId, order.createdByName, order.totalAmount], ['pending', BRANCH_A, 'a@mb.test', 800]);
+    assert.deepEqual(order.items.map((i: any) => [i.itemName, i.qty, i.amount, i.description]), [['Name Cake', 1, 300, 'Blue writing'], ['Custom Decoration', 2, 500, '']]); // eslint-disable-line @typescript-eslint/no-explicit-any
+    const codes = order.items.map((i: { productCode: string }) => i.productCode);
+    for (const c of codes) assert.match(c, /^DHA-BRANCH-SP-\d{4}$/);
+    assert.equal(new Set(codes).size, 2);
+    // Neither an Admin product nor a Production record is named in what the branch reads.
+    for (const key of ['productId', 'stockMovementId', 'stockTransactionNo']) assert.ok(!(key in order.items[0]), key);
 
-  test('5. it reaches Production, clearly a Special Order', async () => {
-    const { id, orderNumber } = await raise('branch-a', [line('Photo Cake', 2, 500)]);
-    const seen = await orderFor('production', id);
-    assert.equal(seen.orderNumber, orderNumber);
-    assert.equal(seen.branchName, 'DHA Branch');
-    assert.equal(seen.status, 'pending');
-
-    const { rows } = await db.query<{ title: string; target_role: string }>(
-      `select title, target_role from notifications where related_id = $1`, [id]);
+    assert.equal((await orderFor('production', id)).orderNumber, orderNumber);
+    const { rows } = await db.query(`select title, target_role::text as target_role from notifications where related_id::text = $1`, [id]);
     assert.deepEqual(rows, [{ title: `SPECIAL ORDER ${orderNumber}`, target_role: 'production_user' }]);
+    assert.deepEqual(await protectedRecords(), before);
+    assert.deepEqual(await salesOf(id), []);
   });
 
-  test('6. it is NOT a demand: no demand row, no demand line, and no stock', async () => {
-    const before = { demand: await demandRows(), ledger: await ledgerRows(), branch: await branchLedgerRows() };
-    await raise('branch-a', [line('Not A Demand Cake', 4, 900)]);
-    assert.equal(await demandRows(), before.demand);
-    assert.equal(await ledgerRows(), before.ledger);
-    assert.equal(await branchLedgerRows(), before.branch);
-    assert.equal(await poolFor('Not A Demand Cake'), 0);
+  test('orders raised at the same moment never share a Product ID', async () => {
+    await Promise.all(Array.from({ length: 6 }, (_, i) => raise(i % 2 ? 'branch-a' : 'branch-b', [line('Burst Cake', 1, 100)])));
+    assert.equal(await num(`select count(*) - count(distinct product_code) as n from branch_special_products`), 0);
+    assert.equal(await num(`select count(*) as n from branch_special_products where branch_seq > (select count(*) from branch_special_products b where b.branch_id = branch_special_products.branch_id)`), 0);
   });
 
-  test('24. each line gets its own hidden product, priced Amount ÷ Qty; no other price moves', async () => {
-    await db.query(`insert into products (name, price) values ('Catalogue Cake', 900)`);
-    const { id, orderNumber } = await raise('branch-a', [line('Till Priced Cake', 2, 3000), line('Till Priced Cake', 4, 1000)]);
+  test('the branch corrects it until Production acts; kept rows keep their Product ID and photo', async () => {
+    const photo = await stagePhoto('branch-a', 'production_order_special_item');
+    const { id } = await raise('branch-a', [line('Draft Cake', 1, 100, { attachmentIds: [photo] }), line('Dropped Cake', 1, 50)]);
+    const [kept] = (await orderFor('branch-a', id)).items;
+    const body = { items: [{ itemId: kept.id, name: 'Final Cake', qty: 2, amount: 900, description: 'Two tier' }, { name: 'Added Cake', qty: 1, amount: 70 }], requiredDate: '2026-12-31' };
 
-    const { rows } = await db.query<{ name: string; price: string; is_special: boolean }>(
-      `select p.name, p.price, p.is_special from special_order_items i join products p on p.id = i.product_id
-        where i.special_order_id = $1 order by i.line_no`, [id]);
-    assert.deepEqual(rows.map((r) => [r.name, Number(r.price), r.is_special]), [
-      [`Till Priced Cake — ${orderNumber}/1`, 1500, true],
-      [`Till Priced Cake — ${orderNumber}/2`, 250, true],
-    ]);
-    // The agreed amount is the record, stored as entered.
+    assert.equal((await call('branch-b', 'PUT', `/api/special-orders/${id}`, body)).status, 403);
+    assert.equal((await call('production', 'PUT', `/api/special-orders/${id}`, body)).status, 403);
+    assert.equal((await call('branch-a', 'PUT', `/api/special-orders/${id}`, body)).status, 200);
     const order = await orderFor('branch-a', id);
-    assert.deepEqual(order.items.map((i: { amount: number }) => i.amount), [3000, 1000]);
-    // A later order of the same name at another amount changes neither.
-    await raise('branch-b', [line('Till Priced Cake', 1, 9999)]);
-    assert.deepEqual((await orderFor('branch-a', id)).items.map((i: { amount: number }) => i.amount), [3000, 1000]);
-    assert.equal(await num(`select price as n from products where name = $1`, [`Till Priced Cake — ${orderNumber}/1`]), 1500);
-    assert.equal(await num(`select price as n from products where name = 'Catalogue Cake'`), 900);
+    assert.deepEqual(order.items.map((i: any) => [i.itemName, i.qty, i.amount]), [['Final Cake', 2, 900], ['Added Cake', 1, 70]]); // eslint-disable-line @typescript-eslint/no-explicit-any
+    assert.equal(order.items[0].productCode, kept.productCode);
+    assert.equal(order.items[0].requestPhotos[0].id, photo);
+    assert.equal(order.requiredDate, '2026-12-31');
+
+    // Another order's row cannot be pulled in.
+    const other = await raise('branch-a', [line('Other Cake', 1, 10)]);
+    const foreign = (await orderFor('branch-a', other.id)).items[0].id;
+    assert.equal((await call('branch-a', 'PUT', `/api/special-orders/${id}`, { items: [{ itemId: foreign, name: 'X', qty: 1, amount: 1 }] })).status, 400);
+
+    await prepare(id);
+    assert.equal((await call('branch-a', 'PUT', `/api/special-orders/${id}`, body)).status, 409);
   });
 
   test('server validation: name, quantity and amount are each required', async () => {
-    const count = () => num(`select count(*) as n from special_orders`);
-    const start = await count();
+    const start = await num(`select count(*) as n from special_orders`);
     const post = (item: unknown) => call('branch-a', 'POST', '/api/special-orders', { items: [item] });
-
-    const noAmount = await post({ name: 'Cake', qty: 1 });
-    assert.equal(noAmount.status, 400);
-    assert.match(JSON.stringify(noAmount.body), /Please enter the Special Order amount\./);
-
-    const noQty = await post({ name: 'Cake', qty: 0, amount: 100 });
-    assert.equal(noQty.status, 400);
-    assert.match(JSON.stringify(noQty.body), /Please enter quantity\./);
-
-    assert.equal((await post({ name: '   ', qty: 1, amount: 100 })).status, 400);
-    assert.equal((await post({ name: 'Cake', qty: 1, amount: -1 })).status, 400);
-    assert.equal((await post({ name: 'Cake', qty: 1, amount: '300' })).status, 400);
-    assert.equal((await call('branch-a', 'POST', '/api/special-orders', { items: [] })).status, 400);
-    assert.equal(await count(), start);
-
-    // 0 is an amount, not a missing one.
+    assert.match(JSON.stringify((await post({ name: 'Cake', qty: 1 })).body), /Please enter the Special Order amount\./);
+    assert.match(JSON.stringify((await post({ name: 'Cake', qty: 0, amount: 100 })).body), /Please enter quantity\./);
+    for (const bad of [{ name: '   ', qty: 1, amount: 100 }, { name: 'Cake', qty: 1, amount: -1 }, { name: 'Cake', qty: 1.5, amount: 1 }, { name: 'Cake', qty: 1, amount: 1.005 }]) {
+      assert.equal((await post(bad)).status, 400);
+    }
+    // The database refuses the same, for a caller that bypasses the route.
+    for (const items of [[{ name: 'Cake', qty: 1 }], [{ name: 'Cake', qty: 0, amount: 5 }], [{ name: '', qty: 1, amount: 5 }], [{ name: 'Cake', qty: 1, amount: -5 }], []]) {
+      const { data } = await rpc('create_special_order', { p_branch_id: BRANCH_A, p_branch_name: 'x', p_business_date: '2026-10-05', p_created_by: null, p_created_by_name: 'x', p_items: items });
+      assert.equal((data as { status: string }).status, 'invalid');
+    }
+    assert.equal(await num(`select count(*) as n from special_orders`), start);
     assert.equal((await post(line('Free Replacement', 1, 0))).status, 201);
   });
 
-  test('the database refuses what the schema refuses, for a caller that bypasses it', async () => {
-    const direct = (items: unknown) =>
-      rpc('create_special_order', {
-        p_branch_id: BRANCH_A, p_branch_name: 'DHA Branch', p_business_date: '2026-10-05',
-        p_created_by: ACTORS['branch-a']!.id, p_created_by_name: 'a@mb.test', p_items: items,
-      });
-    const start = await num(`select count(*) as n from special_orders`);
-    for (const items of [[{ name: 'Cake', qty: 1 }], [{ name: 'Cake', qty: 0, amount: 5 }], [{ name: '', qty: 1, amount: 5 }], [{ name: 'Cake', qty: 1, amount: -5 }], []]) {
-      assert.equal(((await direct(items)).data as { status: string }).status, 'invalid');
-    }
-    assert.equal(await num(`select count(*) as n from special_orders`), start);
-  });
-
   test('only a branch may raise one', async () => {
-    for (const who of ['production', 'finance']) {
+    for (const who of ['production', 'finance', 'admin']) {
       assert.equal((await call(who, 'POST', '/api/special-orders', { items: [line('Cake', 1, 100)] })).status, 403);
     }
     assert.equal((await call('nobody', 'POST', '/api/special-orders', { items: [line('Cake', 1, 100)] })).status, 401);
   });
-});
 
-describe('retries and sync safety', () => {
-  test('18–19. the same request re-sent under one Idempotency-Key raises ONE order', async () => {
-    const key = 'op-0190a1b2-retry-test-0001';
+  test('the same request re-sent under one Idempotency-Key raises ONE order', async () => {
+    const key = { 'Idempotency-Key': 'op-0190a1b2-retry-test-0001' };
     const items = [line('Retry Cake', 3, 750)];
-    const start = await num(`select count(*) as n from special_orders`);
-
-    const first = await call('branch-a', 'POST', '/api/special-orders', { items }, { 'Idempotency-Key': key });
-    const again = await call('branch-a', 'POST', '/api/special-orders', { items }, { 'Idempotency-Key': key });
-    const third = await call('branch-a', 'POST', '/api/special-orders', { items }, { 'Idempotency-Key': key });
-
-    assert.equal(first.status, 201);
-    assert.equal(again.status, 201);
+    const first = await call('branch-a', 'POST', '/api/special-orders', { items }, key);
+    const again = await call('branch-a', 'POST', '/api/special-orders', { items }, key);
+    assert.deepEqual([first.status, again.status], [201, 201]);
     assert.equal(again.headers.get('idempotency-replayed'), 'true');
     assert.deepEqual(again.body, first.body);
-    assert.deepEqual(third.body, first.body);
-    assert.equal(await num(`select count(*) as n from special_orders`), start + 1);
     assert.equal(await num(`select count(*) as n from special_order_items where item_name = 'Retry Cake'`), 1);
   });
-
-  test('22. a refused sync is not remembered as done — the corrected re-send succeeds', async () => {
-    const key = 'op-0190a1b2-failed-sync-0001';
-    const bad = await call('branch-a', 'POST', '/api/special-orders', { items: [{ name: 'Sync Cake', qty: 1 }] }, { 'Idempotency-Key': key });
-    assert.equal(bad.status, 400);
-    assert.equal(await num(`select count(*) as n from special_order_items where item_name = 'Sync Cake'`), 0);
-
-    // Same key, different body: the queue never does this, and it is refused
-    // rather than treated as the earlier request.
-    const ok = await call('branch-a', 'POST', '/api/special-orders', { items: [line('Sync Cake', 1, 100)] }, { 'Idempotency-Key': 'op-0190a1b2-failed-sync-0002' });
-    assert.equal(ok.status, 201);
-  });
 });
 
-describe('Production prepares — Production Stock, automatically', () => {
-  test('7–8. preparing adds the prepared quantity to Production Stock, once; nothing reaches the branch', async () => {
-    const { id, orderNumber } = await raise('branch-a', [line('Prepared Cake', 2, 3000)]);
-
-    assert.equal((await call('branch-a', 'PUT', `/api/special-orders/${id}/prepare`)).status, 403);
-    assert.equal((await prepare(id)).status, 200);
-
-    const order = await orderFor('production', id);
-    assert.equal(order.status, 'awaiting_verification');
-    assert.equal(order.preparedByName, 'prod@mb.test');
-    assert.ok(order.preparedAt);
-    assert.equal(order.items[0].qty, 2);
-    assert.equal(order.items[0].preparedQty, 2);
-    assert.equal(order.items[0].verifiedQty, null);
-
-    assert.equal(await poolFor('Prepared Cake'), 2);
-    assert.equal(await branchStockFor(BRANCH_A, 'Prepared Cake'), 0);
-
-    // Traceable both ways: ledger row → order, item → ledger row.
-    const { rows } = await db.query<Record<string, unknown>>(
-      `select id, transaction_no, type::text as type, delta, ref_id, reason, branch_id, created_by_name, metadata
-         from production_stock_history where ref_id like $1`, [`${orderNumber}/%`]);
-    assert.equal(rows.length, 1);
-    const move = rows[0]!;
-    assert.deepEqual([move['type'], Number(move['delta']), move['ref_id'], move['reason'], move['branch_id'], move['created_by_name']],
-      ['prepare', 2, `${orderNumber}/1`, `Special Order ${orderNumber}`, BRANCH_A, 'prod@mb.test']);
-    assert.deepEqual(move['metadata'], {
-      source: 'special_order', specialOrderId: id, specialOrderNumber: orderNumber, specialOrderItemId: order.items[0].id,
-    });
-    assert.equal(order.items[0].stockMovementId, move['id']);
-    assert.equal(order.items[0].stockTransactionNo, move['transaction_no']);
-
-    // Preparing twice — a retry, a second click — is refused and adds nothing.
-    assert.equal((await prepare(id)).status, 409);
-    assert.equal(await poolFor('Prepared Cake'), 2);
-    assert.equal(await num(`select count(*) as n from production_stock_history where ref_id like $1`, [`${orderNumber}/%`]), 1);
-  });
-
-  test('21. Production prepares fewer than requested: both quantities are kept, stock gets the prepared one', async () => {
-    const { id } = await raise('branch-a', [line('Short Cake', 5, 5000)]);
+describe('Production sends it to the branch to verify', () => {
+  test('no stock moves, no sale appears, and the branch is told', async () => {
+    const { id, orderNumber } = await raise('branch-a', [line('Prepared Cake', 5, 5000)]);
+    const before = await protectedRecords();
     const itemId = (await orderFor('production', id)).items[0].id;
-
+    assert.equal((await call('branch-a', 'PUT', `/api/special-orders/${id}/prepare`)).status, 403);
     assert.equal((await prepare(id, { items: [{ itemId, preparedQty: -1 }] })).status, 400);
     assert.equal((await prepare(id, { items: [{ itemId, preparedQty: 0 }] })).status, 400);
-    assert.equal((await orderFor('production', id)).status, 'pending');
-    assert.equal(await poolFor('Short Cake'), 0);
-
     assert.equal((await prepare(id, { items: [{ itemId, preparedQty: 4 }] })).status, 200);
-    const item = (await orderFor('production', id)).items[0];
-    assert.deepEqual([item.qty, item.preparedQty, item.amount], [5, 4, 5000]);
-    assert.equal(await poolFor('Short Cake'), 4);
-  });
+    assert.equal((await prepare(id)).status, 409);
 
-  test('every row of a multi-row order is booked once, by its own movement', async () => {
-    const { id, orderNumber } = await raise('branch-a', [
-      line('Row One Cake', 1, 500),
-      line('Row Two Cake', 2, 800),
-      line('Row One Cake', 3, 100),
-    ]);
-    assert.equal((await prepare(id)).status, 200);
-    assert.equal(await poolFor('Row One Cake'), 4);
-    assert.equal(await poolFor('Row Two Cake'), 2);
-    const { rows } = await db.query<{ ref_id: string; delta: string }>(
-      `select ref_id, delta from production_stock_history where ref_id like $1 order by ref_id`, [`${orderNumber}/%`]);
-    assert.deepEqual(rows.map((r) => [r.ref_id, Number(r.delta)]), [
-      [`${orderNumber}/1`, 1], [`${orderNumber}/2`, 2], [`${orderNumber}/3`, 3],
-    ]);
+    const order = await orderFor('production', id);
+    assert.deepEqual([order.status, order.preparedByName, order.items[0].qty, order.items[0].preparedQty, order.items[0].amount], ['awaiting_verification', 'prod@mb.test', 5, 4, 5000]);
+    assert.deepEqual(await protectedRecords(), before);
+    assert.deepEqual(await salesOf(id), []);
+    const { rows } = await db.query<{ title: string }>(`select title from notifications where related_id::text = $1 and target_role::text = 'branch_manager'`, [id]);
+    assert.deepEqual(rows.map((r) => r.title), [`Special Order ${orderNumber} — Please Verify`]);
   });
 });
 
-describe('the branch verifies & approves with a photo — Branch Stock, automatically', () => {
-  test('9–12. verification needs a photo; with one, the received quantity lands in branch stock', async () => {
-    const { id, orderNumber } = await raise('branch-a', [line('Verified Cake', 2, 3000)]);
+describe('the branch verifies: one sale, in its own sale record', () => {
+  test('the sale carries every figure, and Admin items, Production Stock and branch stock are untouched', async () => {
+    const { id, orderNumber } = await raise('branch-a', [line('Verified Cake', 3, 1000), line('Second Cake', 1, 450)]);
+    const before = await protectedRecords();
     await prepare(id);
-
-    assert.equal((await orderFor('branch-a', id)).status, 'awaiting_verification');
-    const { rows } = await db.query<{ title: string }>(
-      `select title from notifications where related_id = $1 and target_role = 'branch_manager'`, [id]);
-    assert.deepEqual(rows.map((r) => r.title), [`Special Order ${orderNumber} Prepared — Please Verify`]);
-
-    // No photo, no verification, no stock.
-    const none = await call('branch-a', 'PUT', `/api/special-orders/${id}/verify`, { attachmentIds: [] });
-    assert.equal(none.status, 400);
-    assert.match(JSON.stringify(none.body), /A photo is required/);
-    assert.equal((await orderFor('branch-a', id)).status, 'awaiting_verification');
-    assert.equal(await branchStockFor(BRANCH_A, 'Verified Cake'), 0);
-
-    const { res, photo } = await verify('branch-a', id);
+    const photo = await stagePhoto('branch-a', 'special_order_verification');
+    const res = await call('branch-a', 'PUT', `/api/special-orders/${id}/verify`, { attachmentIds: [photo], paymentMethod: 'easypaisa' });
     assert.equal(res.status, 200, JSON.stringify(res.body));
 
+    const [sale, ...more] = await salesOf(id);
+    assert.equal(more.length, 0);
+    assert.deepEqual([res.body.sale.orderNumber, res.body.sale.grandTotal], [sale!.order_number, 1450]);
+    assert.match(sale!.order_number, /^MB-\d{6}$/);
+    assert.deepEqual([sale!.branch_id, Number(sale!.subtotal), Number(sale!.grand_total), sale!.payment_method, sale!.status, sale!.created_by_name, sale!.notes, sale!.business_date],
+      [BRANCH_A, 1450, 1450, 'easypaisa', 'delivered', 'a@mb.test', `Special Order ${orderNumber}`, businessDateStr()]);
+
     const order = await orderFor('branch-a', id);
-    assert.equal(order.status, 'approved');
-    assert.equal(order.verifiedByName, 'a@mb.test');
-    assert.equal(order.approvedByName, 'a@mb.test');
-    assert.ok(order.verifiedAt && order.approvedAt && order.stockAddedAt);
-    assert.deepEqual(order.verificationPhotos.map((p: { id: string }) => p.id), [photo]);
-    assert.deepEqual([order.items[0].qty, order.items[0].preparedQty, order.items[0].verifiedQty, order.items[0].amount], [2, 2, 2, 3000]);
+    assert.deepEqual([order.status, order.verifiedByName, order.verificationPhotos[0].id], ['approved', 'a@mb.test', photo]);
+    assert.deepEqual(order.sales.map((s: { orderNumber: string; paymentMethod: string }) => [s.orderNumber, s.paymentMethod]), [[sale!.order_number, 'easypaisa']]);
 
-    // +2 at the branch; the same 2 have left Production Stock.
-    assert.equal(await branchStockFor(BRANCH_A, 'Verified Cake'), 2);
-    assert.equal(await branchStockFor(BRANCH_B, 'Verified Cake'), 0);
-    assert.equal(await poolFor('Verified Cake'), 0);
-    assert.equal(await preparedFor('Verified Cake'), 2);
+    // What the Sales page reads.
+    const listed = (await call('branch-a', 'GET', '/api/orders')).body.orders.find((o: { id: string }) => o.id === sale!.id);
+    assert.deepEqual(listed.specialOrder, { orderNumber, status: 'approved', verifiedByName: 'a@mb.test' });
+    assert.deepEqual(listed.items.map((i: any) => [i.productId, i.branchProductCode, i.productName, Number(i.qty), Number(i.unitPrice), Number(i.lineTotal)]), [ // eslint-disable-line @typescript-eslint/no-explicit-any
+      // The agreed amount is kept to the rupee even when it does not divide by the quantity.
+      [null, order.items[0].productCode, 'Verified Cake', 3, 333.33, 1000],
+      [null, order.items[1].productCode, 'Second Cake', 1, 450, 450],
+    ]);
 
-    // The branch stock movement carries the order's reference.
-    const into = await db.query<Record<string, unknown>>(
-      `select type::text as type, delta, ref_id, branch_id from stock_history where ref_id like $1`, [`${orderNumber}/%`]);
-    assert.deepEqual(into.rows.map((r) => [r['type'], Number(r['delta']), r['ref_id'], r['branch_id']]),
-      [['production', 2, `${orderNumber}/1`, BRANCH_A]]);
-    const out = await db.query<Record<string, unknown>>(
-      `select delta, metadata->>'specialOrderNumber' as so from production_stock_history
-        where ref_id like $1 and type = 'transfer_out'`, [`${orderNumber}/%`]);
-    assert.deepEqual(out.rows.map((r) => [Number(r['delta']), r['so']]), [[-2, orderNumber]]);
-  });
-
-  test('16, 30. Verify & Approve tapped again — or re-sent — adds nothing', async () => {
-    const { id, orderNumber } = await raise('branch-a', [line('Once Only Cake', 4, 2000)]);
-    await prepare(id);
-
-    const key = 'op-0190a1b2-verify-once-0001';
-    const photo = await stagePhoto('branch-a', 'special_order_verification');
-    const body = { attachmentIds: [photo] };
-    const first = await call('branch-a', 'PUT', `/api/special-orders/${id}/verify`, body, { 'Idempotency-Key': key });
-    const replay = await call('branch-a', 'PUT', `/api/special-orders/${id}/verify`, body, { 'Idempotency-Key': key });
-    const secondTap = await verify('branch-a', id);            // a fresh request, no key
-    const burst = await Promise.all([1, 2, 3].map(() => verify('branch-a', id)));
-
-    assert.equal(first.status, 200);
-    assert.equal(replay.status, 200);
-    assert.equal(replay.headers.get('idempotency-replayed'), 'true');
-    for (const r of [secondTap, ...burst]) {
-      assert.equal(r.res.status, 200);
-      assert.equal(r.res.body.alreadyVerified, true);
+    assert.deepEqual(await protectedRecords(), before);
+    // Not in Admin items, nor at anyone's till.
+    for (const who of ['admin', 'branch-a']) {
+      const { body } = await call(who, 'GET', '/api/products?includeSpecial=true&sellable=true&search=Verified%20Cake');
+      assert.equal(body.products.length, 0);
     }
-
-    assert.equal(await branchStockFor(BRANCH_A, 'Once Only Cake'), 4);
-    assert.equal(await poolFor('Once Only Cake'), 0);
-    assert.equal(await num(`select count(*) as n from stock_history where ref_id like $1`, [`${orderNumber}/%`]), 1);
-    assert.equal(await num(`select count(*) as n from production_stock_history where ref_id like $1`, [`${orderNumber}/%`]), 2);
-
-    // Even the ledger writes themselves, replayed by hand, are no-ops.
-    const { rows } = await db.query<{ product_id: string }>(`select product_id from special_order_items where special_order_id = $1`, [id]);
-    await rpc('apply_stock_movement', {
-      p_branch_id: BRANCH_A, p_product_id: rows[0]!.product_id, p_product_name: 'Once Only Cake', p_delta: 4,
-      p_type: 'production', p_ref_id: `${orderNumber}/1`, p_business_date: '2026-10-05',
-    });
-    assert.equal(await branchStockFor(BRANCH_A, 'Once Only Cake'), 4);
+    // Production is not shown the branch's sale.
+    assert.deepEqual((await orderFor('production', id)).sales, []);
   });
 
-  test('22. received quantity: never more than prepared; fewer is recorded, and the rest stays with Production', async () => {
+  test('verified again — re-sent, tapped twice, or all at once — it is still one sale', async () => {
+    const { id } = await raise('branch-a', [line('Once Only Cake', 4, 2000)]);
+    await prepare(id);
+    const key = { 'Idempotency-Key': 'op-0190a1b2-verify-once-0001' };
+    const body = { attachmentIds: [await stagePhoto('branch-a', 'special_order_verification')], paymentMethod: 'cash' };
+    const burst = await Promise.all([1, 2, 3].map(() => verify('branch-a', id)));
+    const first = await call('branch-a', 'PUT', `/api/special-orders/${id}/verify`, body, key);
+    const replay = await call('branch-a', 'PUT', `/api/special-orders/${id}/verify`, body, key);
+    assert.ok(burst.every((r) => r.res.status === 200) && first.status === 200 && replay.status === 200);
+    assert.equal(first.body.alreadyVerified, true);
+    assert.equal((await salesOf(id)).length, 1);
+    // The database itself refuses a second one, and one at another branch.
+    const copy = (branch: string) => db.query(`insert into orders (order_number, branch_id, subtotal, grand_total, payment_method, business_date, special_order_id)
+      values ('MB-DUP', $1, 1, 1, 'cash', '2026-10-05', $2)`, [branch, id]);
+    await assert.rejects(copy(BRANCH_A), /orders_special_order_key/);
+    await assert.rejects(copy(BRANCH_B), /orders_special_order/);
+  });
+
+  test('fewer received is sold at its share of the agreed amount; more than prepared is refused', async () => {
     const { id } = await raise('branch-a', [line('Mismatch Cake', 10, 8000)]);
     const itemId = (await orderFor('production', id)).items[0].id;
     await prepare(id, { items: [{ itemId, preparedQty: 8 }] });
-
     const tooMany = await verify('branch-a', id, [{ itemId, receivedQty: 9 }]);
-    assert.equal(tooMany.res.status, 400);
     assert.match(JSON.stringify(tooMany.res.body), /cannot be more than the 8 prepared/);
     assert.equal((await verify('branch-a', id, [{ itemId, receivedQty: -1 }])).res.status, 400);
-    assert.equal((await orderFor('branch-a', id)).status, 'awaiting_verification');
-    assert.equal(await branchStockFor(BRANCH_A, 'Mismatch Cake'), 0);
-    assert.equal(await poolFor('Mismatch Cake'), 8);
-
+    assert.deepEqual(await salesOf(id), []);
     assert.equal((await verify('branch-a', id, [{ itemId, receivedQty: 7 }])).res.status, 200);
     const item = (await orderFor('branch-a', id)).items[0];
-    // Requested, prepared and verified are three separate figures.
     assert.deepEqual([item.qty, item.preparedQty, item.verifiedQty, item.amount], [10, 8, 7, 8000]);
-    assert.equal(await branchStockFor(BRANCH_A, 'Mismatch Cake'), 7);
-    assert.equal(await poolFor('Mismatch Cake'), 1);
+    assert.equal(Number((await salesOf(id))[0]!.grand_total), 5600);
   });
 
-  test('it cannot be verified before Production has prepared it', async () => {
-    const { id } = await raise('branch-a', [line('Too Early Cake', 1, 100)]);
-    const { res, photo } = await verify('branch-a', id);
-    assert.equal(res.status, 409);
-    assert.equal(await branchStockFor(BRANCH_A, 'Too Early Cake'), 0);
-    // …and the refused request did not consume the photo.
-    assert.equal(await num(`select count(*) as n from attachments where id = $1 and entity_id is null`, [photo]), 1);
-  });
-
-  test('the database will not verify without a photo, or for the wrong branch, whoever asks', async () => {
-    const { id } = await raise('branch-a', [line('Photoless Cake', 1, 100)]);
+  test('nothing received closes the order with no sale', async () => {
+    const { id } = await raise('branch-a', [line('Never Came Cake', 1, 900)]);
+    const itemId = (await orderFor('production', id)).items[0].id;
     await prepare(id);
-    const direct = await rpc('verify_special_order', { p_order_id: id, p_branch_id: BRANCH_A, p_by: ACTORS['branch-a']!.id, p_by_name: 'a@mb.test' });
-    assert.deepEqual(direct.data, { status: 'photo_required' });
-    const wrongBranch = await rpc('verify_special_order', { p_order_id: id, p_branch_id: BRANCH_B, p_by: ACTORS['branch-b']!.id, p_by_name: 'b@mb.test' });
-    assert.deepEqual(wrongBranch.data, { status: 'forbidden' });
-    assert.equal(await branchStockFor(BRANCH_A, 'Photoless Cake'), 0);
+    const { res } = await verify('branch-a', id, [{ itemId, receivedQty: 0 }]);
+    assert.deepEqual([res.status, res.body.sale], [200, null]);
+    assert.deepEqual(await salesOf(id), []);
   });
 
-  test('the request photo and the verification photo are separate, and both survive', async () => {
-    const requestPhoto = await stagePhoto('branch-a', 'production_order_special_item');
-    const { id } = await raise('branch-a', [line('Two Photo Cake', 1, 300, { attachmentIds: [requestPhoto] })]);
-
-    const raised = await orderFor('production', id);
-    assert.deepEqual(raised.items[0].requestPhotos.map((p: { id: string }) => p.id), [requestPhoto]);
-    assert.deepEqual(raised.verificationPhotos, []);
-
-    const verificationPhoto = await prepareAndVerify('branch-a', id);
-
-    const done = await orderFor('production', id);
-    assert.deepEqual(done.items[0].requestPhotos.map((p: { id: string }) => p.id), [requestPhoto]);
-    assert.deepEqual(done.verificationPhotos.map((p: { id: string }) => p.id), [verificationPhoto]);
-    assert.notEqual(requestPhoto, verificationPhoto);
-
-    const { rows } = await db.query<{ id: string; entity: string; entity_id: string }>(
-      `select id, entity::text as entity, entity_id from attachments where id = any($1::uuid[]) order by entity`,
-      [[requestPhoto, verificationPhoto]]);
-    assert.deepEqual(rows, [
-      { id: requestPhoto, entity: 'production_order_special_item', entity_id: done.items[0].id },
-      { id: verificationPhoto, entity: 'special_order_verification', entity_id: id },
-    ]);
-  });
-
-  test('a photo staged for another purpose cannot stand in as the verification photo', async () => {
-    const { id } = await raise('branch-a', [line('Wrong Photo Cake', 1, 100)]);
+  test('GST is charged as it is at the till', async () => {
+    const { id } = await raise('branch-a', [line('Taxed Cake', 1, 1000)]);
     await prepare(id);
+    await stagePhoto('branch-a', 'special_order_verification').then((p) => db.query(`update attachments set entity_id = $1 where id = $2`, [id, p]));
+    const { data } = await rpc('verify_special_order', { p_order_id: id, p_branch_id: BRANCH_A, p_by: null, p_by_name: 'x', p_payment_method: 'cash', p_tax_rate: 0.05 });
+    assert.equal((data as { status: string }).status, 'ok');
+    const [sale] = await salesOf(id);
+    assert.deepEqual([Number(sale!.subtotal), Number(sale!.tax_amount), Number(sale!.grand_total)], [1000, 50, 1050]);
+  });
+
+  test('it needs Production to have sent it, a photo, a payment method and an open day', async () => {
+    const { id } = await raise('branch-a', [line('Guarded Cake', 1, 100)]);
+    const early = await verify('branch-a', id);
+    assert.equal(early.res.status, 409);
+    // …and a refused request does not consume the photo.
+    assert.equal(await num(`select count(*) as n from attachments where id = $1 and entity_id is null`, [early.photo]), 1);
+    await prepare(id);
+    const put = (body: unknown) => call('branch-a', 'PUT', `/api/special-orders/${id}/verify`, body);
+    assert.match(JSON.stringify((await put({ attachmentIds: [], paymentMethod: 'cash' })).body), /A photo is required/);
+    assert.match(JSON.stringify((await put({ attachmentIds: [early.photo] })).body), /Choose the payment method/);
+    assert.equal((await put({ attachmentIds: [early.photo], paymentMethod: 'staff' })).status, 400);
     const wrong = await stagePhoto('branch-a', 'production_order_special_item');
-    assert.equal((await call('branch-a', 'PUT', `/api/special-orders/${id}/verify`, { attachmentIds: [wrong] })).status, 409);
-    assert.equal((await orderFor('branch-a', id)).status, 'awaiting_verification');
-    assert.equal(await branchStockFor(BRANCH_A, 'Wrong Photo Cake'), 0);
+    assert.equal((await put({ attachmentIds: [wrong], paymentMethod: 'cash' })).status, 409);
+    const direct = await rpc('verify_special_order', { p_order_id: id, p_branch_id: BRANCH_A, p_by: null, p_by_name: 'x', p_payment_method: 'cash' });
+    assert.deepEqual(direct.data, { status: 'photo_required' });
+
+    await db.query(`insert into business_day_closures (business_date, status, trigger) values ($1, 'success', (enum_range(null::closure_trigger))[1])`, [businessDateStr()]);
+    const closed = await put({ attachmentIds: [early.photo], paymentMethod: 'cash' });
+    await db.query(`delete from business_day_closures`);
+    assert.equal(closed.status, 403);
+    assert.deepEqual(await salesOf(id), []);
+    assert.equal((await put({ attachmentIds: [early.photo], paymentMethod: 'cash' })).status, 200);
   });
 
-  test('only the branch verifies; Production cannot approve a new order on its behalf', async () => {
-    const { id } = await raise('branch-a', [line('Guarded Cake', 2, 400)]);
+  test('a sale correction in the Support Center keeps the Branch Product ID and moves no stock', async () => {
+    const { id } = await raise('branch-a', [line('Corrected Cake', 2, 600)]);
     await prepare(id);
+    await verify('branch-a', id);
+    const before = await protectedRecords();
+    const [sale] = await salesOf(id);
+    const { data } = await rpc('edit_sale_items', { p_order_id: sale!.id, p_business_date: '2026-10-07', p_items: [{ productId: null, productName: 'Corrected Cake', unitPrice: 250, qty: 2, discount: 0 }] });
+    assert.equal((data as { status: string }).status, 'ok');
+    const { rows } = await db.query<{ c: string; t: string }>(`select branch_product_code as c, line_total as t from order_items where order_id = $1`, [sale!.id]);
+    assert.equal(rows[0]!.c, (await orderFor('branch-a', id)).items[0].productCode);
+    assert.equal(Number(rows[0]!.t), 500);
+    assert.deepEqual(await protectedRecords(), before);
+  });
+});
+
+describe('one branch cannot reach another', () => {
+  test('separate records, separate numbering, and no way across', async () => {
+    const a = await raise('branch-a', [line('Shared Name Cake', 1, 1000)]);
+    const b = await raise('branch-b', [line('Shared Name Cake', 1, 2000)]);
+    await prepare(a.id);
+    await prepare(b.id);
+    assert.equal(await orderFor('branch-b', a.id), undefined);
+    assert.equal(await orderFor('branch-a', b.id), undefined);
+    const forced = await call('branch-b', 'GET', `/api/special-orders?branchId=${BRANCH_A}`);
+    assert.ok(forced.body.orders.every((o: { branchId: string }) => o.branchId === BRANCH_B));
+
+    const crossed = await verify('branch-b', a.id);
+    assert.equal(crossed.res.status, 403);
+    assert.equal(await num(`select count(*) as n from attachments where id = $1 and entity_id is null`, [crossed.photo]), 1);
+    const direct = await rpc('verify_special_order', { p_order_id: a.id, p_branch_id: BRANCH_B, p_by: null, p_by_name: 'x', p_payment_method: 'cash' });
+    assert.deepEqual(direct.data, { status: 'forbidden' });
+    // Nor may Production, Admin or Finance write a branch's sale.
     for (const who of ['production', 'admin', 'finance']) {
       const photo = await stagePhoto('branch-a', 'special_order_verification');
-      const r = await call(who, 'PUT', `/api/special-orders/${id}/verify`, { attachmentIds: [photo] });
-      assert.ok(r.status === 403, `${who} → ${r.status}`);
+      assert.equal((await call(who, 'PUT', `/api/special-orders/${a.id}/verify`, { attachmentIds: [photo], paymentMethod: 'cash' })).status, 403);
     }
-    // The legacy approval has nothing to do with an order that is not 'verified'.
-    assert.equal((await call('production', 'PUT', `/api/special-orders/${id}/approve`)).status, 409);
-    assert.equal(await branchStockFor(BRANCH_A, 'Guarded Cake'), 0);
-    assert.equal(await poolFor('Guarded Cake'), 2);
-  });
-});
+    assert.deepEqual(await salesOf(a.id), []);
 
-describe('available for sale at the branch that holds it', () => {
-  test('13. the till list shows a verified Special Order item to its own branch only, at Amount ÷ Qty', async () => {
-    const { id, orderNumber } = await raise('branch-a', [line('Sellable Cake', 2, 3000)]);
-    const name = `Sellable Cake — ${orderNumber}/1`;
-    const till = async (as: string) =>
-      (await call(as, 'GET', '/api/products?isActive=true&sellable=true')).body.products as { name: string; price: number | string }[];
-
-    // Not before it is in branch stock.
-    await prepare(id);
-    assert.equal((await till('branch-a')).some((p) => p.name === name), false);
-
-    await verify('branch-a', id);
-    const mine = (await till('branch-a')).find((p) => p.name === name);
-    assert.ok(mine, 'the item is offered to the branch that holds it');
-    assert.equal(Number(mine.price), 1500);
-    assert.equal((await till('branch-b')).some((p) => p.name === name), false);
-
-    // Never in the ordinary catalogue, for anyone.
-    const catalogue = (await call('branch-a', 'GET', '/api/products?isActive=true')).body.products as { name: string }[];
-    assert.equal(catalogue.some((p) => p.name === name), false);
-  });
-
-  test('14. a sale takes it out of branch stock, and it leaves the till when it is gone', async () => {
-    const { id, orderNumber } = await raise('branch-a', [line('Sold Cake', 2, 3000)]);
-    await prepareAndVerify('branch-a', id);
-    const { rows } = await db.query<{ product_id: string }>(`select product_id from special_order_items where special_order_id = $1`, [id]);
-    const productId = rows[0]!.product_id;
-    // What the existing sale path books for one unit: a 'sale' movement on the
-    // branch ledger, against the same product the Special Order put there.
-    const sell = (ref: string) => rpc('apply_stock_movement', {
-      p_branch_id: BRANCH_A, p_product_id: productId, p_product_name: 'Sold Cake', p_delta: -1,
-      p_type: 'sale', p_ref_id: ref, p_business_date: '2026-10-05',
-    });
-
-    await sell('sale-1');
-    assert.equal(await branchStockFor(BRANCH_A, 'Sold Cake'), 1);
-    // The amount agreed on the order is untouched by the sale.
-    assert.equal((await orderFor('branch-a', id)).items[0].amount, 3000);
-
-    await sell('sale-2');
-    assert.equal(await branchStockFor(BRANCH_A, 'Sold Cake'), 0);
-    const till = (await call('branch-a', 'GET', '/api/products?isActive=true&sellable=true')).body.products as { name: string }[];
-    assert.equal(till.some((p) => p.name === `Sold Cake — ${orderNumber}/1`), false);
-  });
-});
-
-describe('orders verified before migration 145', () => {
-  test('a legacy "verified" order still finishes through Production approval, once', async () => {
-    const { id } = await raise('branch-a', [line('Legacy Cake', 3, 900)]);
-    // The state migration 143 left such an order in: verified, nothing booked.
-    await db.query(`update special_orders set status = 'verified', verified_at = now() where id = $1`, [id]);
-    await db.query(
-      `insert into attachments (entity, entity_id, storage_path, uploaded_by) values ('special_order_verification', $1, $2, $3)`,
-      [id, `legacy/${id}.webp`, ACTORS['branch-a']!.id]);
-
-    for (const who of ['branch-a', 'finance']) {
-      assert.equal((await call(who, 'PUT', `/api/special-orders/${id}/approve`)).status, 403);
-    }
-    const results = await Promise.all([1, 2].map(() => call('production', 'PUT', `/api/special-orders/${id}/approve`)));
-    for (const r of results) assert.equal(r.status, 200);
-    assert.equal((await call('admin', 'PUT', `/api/special-orders/${id}/approve`)).body.alreadyApproved, true);
-
-    assert.equal(await preparedFor('Legacy Cake'), 3);
-    assert.equal(await poolFor('Legacy Cake'), 0);
-    assert.equal(await branchStockFor(BRANCH_A, 'Legacy Cake'), 3);
-  });
-
-  test('146: an order approved under 143 (pool only) is delivered to its branch — once, however often it runs', async () => {
-    const { id, orderNumber } = await raise('branch-a', [line('Stranded Cake', 1, 3900)]);
-    const { rows } = await db.query<{ product_id: string }>(`select product_id from special_order_items where special_order_id = $1`, [id]);
-    // Exactly what migration 143's approval left behind: approved, +1 in the pool, nothing at the branch.
-    await db.query(`update special_orders set status = 'approved', approved_at = now(), approved_by_name = 'prod@mb.test' where id = $1`, [id]);
-    await rpc('apply_production_stock_movement', {
-      p_product_id: rows[0]!.product_id, p_product_name: 'Stranded Cake', p_delta: 1, p_type: 'prepare',
-      p_ref_id: `${orderNumber}/1`, p_business_date: '2026-10-05',
-    });
-    const others = await num(`select coalesce(sum(balance), 0) as n from stock`);
-
-    const fix = read('20261005000146_deliver_stranded_special_orders.sql');
-    await db.exec(fix);
-    await db.exec(fix);
-
-    assert.equal(await branchStockFor(BRANCH_A, 'Stranded Cake'), 1);
-    assert.equal(await poolFor('Stranded Cake'), 0);
-    assert.equal(await preparedFor('Stranded Cake'), 1);
-    assert.equal(await num(`select count(*) as n from stock_history where ref_id = $1`, [`${orderNumber}/1`]), 1);
-    const item = (await orderFor('branch-a', id)).items[0];
-    assert.deepEqual([item.qty, item.preparedQty, item.verifiedQty], [1, 1, 1]);
-    // Every order that WAS delivered properly is left exactly as it was.
-    assert.equal(await num(`select coalesce(sum(balance), 0) as n from stock`), others + 1);
-  });
-
-  test('an order prepared before 145 (no stock booked) is booked in full when the branch verifies', async () => {
-    const { id } = await raise('branch-a', [line('Half Way Cake', 2, 600)]);
-    await db.query(`update special_orders set status = 'awaiting_verification', prepared_at = now() where id = $1`, [id]);
-
-    assert.equal((await verify('branch-a', id)).res.status, 200);
-    const item = (await orderFor('branch-a', id)).items[0];
-    assert.deepEqual([item.qty, item.preparedQty, item.verifiedQty], [2, 2, 2]);
-    assert.equal(await preparedFor('Half Way Cake'), 2);
-    assert.equal(await poolFor('Half Way Cake'), 0);
-    assert.equal(await branchStockFor(BRANCH_A, 'Half Way Cake'), 2);
-  });
-});
-
-describe('several orders, several branches', () => {
-  test('simultaneous orders from two branches each land once, in their own branch', async () => {
-    const raised = await Promise.all([
-      raise('branch-a', [line('Shared Name Cake', 2, 600)]),
-      raise('branch-b', [line('shared name cake', 3, 900)]),
-      raise('branch-a', [line('Shared Name Cake', 4, 1200)]),
-    ]);
-    assert.equal(new Set(raised.map((r) => r.orderNumber)).size, 3);
-
-    await prepareAndVerify('branch-a', raised[0]!.id);
-    await prepareAndVerify('branch-b', raised[1]!.id);
-    await prepareAndVerify('branch-a', raised[2]!.id);
-
-    assert.equal(await preparedFor('Shared Name Cake'), 9);
-    assert.equal(await branchStockFor(BRANCH_A, 'Shared Name Cake'), 6);
-    assert.equal(await branchStockFor(BRANCH_B, 'Shared Name Cake'), 3);
-    assert.equal(await poolFor('Shared Name Cake'), 0);
-  });
-
-  test('23, 25. Branch A cannot see or act on Branch B\'s Special Orders', async () => {
-    const { id } = await raise('branch-b', [line('Branch B Only Cake', 1, 250)]);
-
-    assert.equal((await listFor('branch-a')).some((o) => o.id === id), false);
-    assert.equal((await listFor('branch-b')).some((o) => o.id === id), true);
-    // The scope is the token's branch — a query parameter cannot widen it.
-    const peek = await call('branch-a', 'GET', `/api/special-orders?branchId=${BRANCH_B}`);
-    assert.equal(peek.body.orders.some((o: { id: string }) => o.id === id), false);
-    assert.equal((await call('finance', 'GET', '/api/special-orders')).status, 403);
-
-    await prepare(id);
-    const { res, photo } = await verify('branch-a', id);
-    assert.equal(res.status, 403);
-    assert.equal((await orderFor('branch-b', id)).status, 'awaiting_verification');
-    assert.equal(await branchStockFor(BRANCH_A, 'Branch B Only Cake'), 0);
-    assert.equal(await branchStockFor(BRANCH_B, 'Branch B Only Cake'), 0);
-    assert.equal(await num(`select count(*) as n from attachments where id = $1 and entity_id is null`, [photo]), 1);
+    assert.equal((await verify('branch-a', a.id)).res.status, 200);
+    assert.equal((await verify('branch-b', b.id)).res.status, 200);
+    assert.deepEqual([(await salesOf(a.id))[0]!.branch_id, (await salesOf(b.id))[0]!.branch_id], [BRANCH_A, BRANCH_B]);
+    const seenByB = (await call('branch-b', 'GET', '/api/orders')).body.orders as { branchId: string }[];
+    assert.ok(seenByB.length > 0 && seenByB.every((o) => o.branchId === BRANCH_B));
+    assert.match((await orderFor('branch-a', a.id)).items[0].productCode, /^DHA-BRANCH-SP-/);
+    assert.match((await orderFor('branch-b', b.id)).items[0].productCode, /^GULSHAN-BRANCH-SP-/);
   });
 });
 
 describe('normal Demand is untouched', () => {
-  test('27. a demand validates exactly as before; packing-only and product-only both pass', () => {
-    const demand = (extra: Record<string, unknown>) =>
-      CreateProductionOrderSchema.safeParse({ requiredDate: '2026-10-06', ...extra });
-    assert.equal(demand({ items: [{ productId: 'p1', qty: 3 }] }).success, true);
-    assert.equal(demand({ items: [{ productId: 'p1', qty: 3 }], packingItems: [], specialItems: [] }).success, true);
-    assert.equal(demand({ packingItems: [{ packingMaterialId: 'm1', qty: 2 }] }).success, true);
-    assert.equal(demand({}).success, false);
-  });
-
-  test('24. the demand endpoint refuses special items instead of turning them into demand', () => {
-    const r = CreateProductionOrderSchema.safeParse({
-      requiredDate: '2026-10-06',
-      items: [{ productId: 'p1', qty: 3 }],
-      specialItems: [{ name: 'Name Cake', qty: 1, description: '', attachmentIds: [] }],
-    });
-    assert.equal(r.success, false);
-    assert.match(JSON.stringify(r.error?.issues), /Special Order/);
-  });
-
-  test('schemas: the verification photo is mandatory; amount must be a number', () => {
-    assert.equal(VerifySpecialOrderSchema.safeParse({ attachmentIds: [] }).success, false);
-    assert.equal(CreateSpecialOrderSchema.safeParse({ items: [{ name: 'Cake', qty: 1, amount: 300.5 }] }).success, true);
-    assert.equal(CreateSpecialOrderSchema.safeParse({ items: [{ name: 'Cake', qty: 1, amount: 300.555 }] }).success, false);
-    assert.equal(CreateSpecialOrderSchema.safeParse({ items: [{ name: 'Cake', qty: 1.5, amount: 300 }] }).success, false);
-  });
-
-  // LAST, deliberately: pglite can crash after a trigger raises, so nothing may
-  // run after this.
-  test('27 + 24. an ordinary demand line still inserts; a special one is refused by the database', async () => {
-    const { rows } = await db.query<{ id: string }>(`insert into production_orders default values returning id`);
-    const orderId = rows[0]!.id;
-    await db.query(`insert into production_order_items (production_order_id, product_name, qty, line_no) values ($1, 'Cream Puff', 10, 1)`, [orderId]);
-    assert.equal(await num(`select count(*) as n from production_order_items where production_order_id = $1`, [orderId]), 1);
-
+  test('a demand line still cannot be a Special Order', async () => {
+    const parsed = CreateProductionOrderSchema.safeParse({ items: [{ productId: BRANCH_A, qty: 1, isSpecial: true }] });
+    if (parsed.success) assert.ok(!('isSpecial' in parsed.data.items[0]!) || !(parsed.data.items[0] as { isSpecial?: boolean }).isSpecial);
+    const { rows } = await db.query<{ id: string }>(`insert into production_orders (branch_id, business_date) values ($1, '2026-10-05') returning id`, [BRANCH_A]);
     await assert.rejects(
-      db.query(`insert into production_order_items (production_order_id, product_name, qty, is_special, line_no) values ($1, 'Name Cake', 1, true, 2)`, [orderId]),
+      db.query(`insert into production_order_items (production_order_id, product_name, qty, is_special, line_no) values ($1, 'Name Cake', 1, true, 1)`, [rows[0]!.id]),
       /Special Order is not a demand line/,
     );
   });

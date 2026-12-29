@@ -1,52 +1,55 @@
 import type { Attachment } from './attachment.types';
+import type { PaymentMethod } from './order.types';
 
 /**
- * A Special Order's status. These are values of the existing
- * `branch_production_order_status` enum — the same one demands use, not a
- * second status system — read with Special Order meanings:
+ * A Special Order's status, in the existing `branch_production_order_status`
+ * enum read with Special Order meanings:
  *
- *   pending               sent to Production, waiting for preparation
- *   awaiting_verification Production prepared it — it is in PRODUCTION STOCK and
- *                         waiting for the branch
- *   approved              the branch verified & approved it with its photo — it
- *                         is in BRANCH STOCK and can be sold
+ *   pending               sent to Production
+ *   awaiting_verification Production sent it back for the branch to verify
+ *   approved              the branch verified it — its sale is in the branch's
+ *                         sale record
  *
- * `verified` is no longer produced. It survives only on orders verified before
- * migration 145, which still wait on Production's approval to move their stock.
+ * `verified` belongs to an earlier workflow and is no longer produced.
  *
- * One stock addition per location: Production Stock at preparation, Branch Stock
- * at verification. Nobody enters either by hand.
+ * A Special Order is the BRANCH's from start to finish. No step touches Admin
+ * items, Production Stock or branch stock.
  */
 export type SpecialOrderStatus = 'pending' | 'awaiting_verification' | 'verified' | 'approved';
 
 export const SPECIAL_ORDER_STATUS_LABELS: Record<SpecialOrderStatus, string> = {
-  pending: 'Waiting for Preparation',
-  awaiting_verification: 'Prepared — Waiting for Branch Verification',
-  verified: 'Branch Verified — Waiting for Approval',
-  approved: 'Verified & Approved — In Branch Stock',
+  pending: 'With Production',
+  awaiting_verification: 'Waiting for Branch Verification',
+  verified: 'Branch Verified',
+  approved: 'Verified',
 };
+
+/** A sale of a Special Order, in its branch's sale record. */
+export interface SpecialOrderSale {
+  id: string;
+  /** MB-###### */
+  orderNumber: string;
+  businessDate: string;
+  paymentMethod: PaymentMethod;
+}
 
 export interface SpecialOrderItem {
   id: string;
   itemName: string;
   /** REQUESTED quantity — what the branch asked for. Never overwritten. */
   qty: number;
-  /** PREPARED quantity — what Production made and booked into Production Stock. Null until prepared. */
+  /** PREPARED quantity — what Production made. Null until prepared. */
   preparedQty: number | null;
-  /** VERIFIED quantity — what the branch received and booked into its own stock. Null until verified. */
+  /** VERIFIED quantity — what the branch received and sold. Null until verified. */
   verifiedQty: number | null;
-  /** The agreed amount for the WHOLE ROW. Not a unit rate; never used for stock. */
+  /** The agreed amount for the WHOLE ROW. Not a unit rate. */
   amount: number;
   description: string;
   lineNo: number;
-  /** The hidden product that carries this one line in stock and at the till. */
-  productId: string;
+  /** The branch's own Product ID for this line, e.g. CLIFTON-SP-0001. */
+  productCode: string;
   /** The photo(s) the order was raised with. Never replaced by the verification photo. */
   requestPhotos: Attachment[];
-  /** The Production Stock addition this item produced (its 'prepare' movement). Null until prepared. */
-  stockMovementId: string | null;
-  /** Its human-readable ledger number (STK-YYYYMMDD-NNNNNN). */
-  stockTransactionNo: string | null;
 }
 
 export interface SpecialOrder {
@@ -75,5 +78,6 @@ export interface SpecialOrder {
   approvedBy: string | null;
   approvedByName: string | null;
   approvedAt: string | null;
-  stockAddedAt: string | null;
+  /** What it sold as. Empty until verified, and never sent to Production. */
+  sales: SpecialOrderSale[];
 }

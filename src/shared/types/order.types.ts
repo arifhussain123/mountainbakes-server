@@ -7,7 +7,10 @@ export type OrderStatus = 'pending' | 'preparing' | 'ready' | 'delivered' | 'can
 export type PaymentMethod = 'cash' | 'easypaisa' | 'foodpanda' | 'bank_account' | 'staff';
 
 export interface OrderItem {
+  /** Empty on a Special Order line: its product is the branch's own, see branchProductCode. */
   productId: string;
+  /** The branch's Product ID for a Special Order line. */
+  branchProductCode?: string | null;
   productName: string;
   categoryId: string;
   categoryName: string;
@@ -20,6 +23,8 @@ export interface OrderItem {
 export interface Order {
   id: string;
   orderNumber: string;
+  /** The Special Order whose verification recorded this sale. */
+  specialOrder?: { orderNumber: string; status: string; verifiedByName: string | null } | null;
   branchId: string;
   branchName: string;
   customerId: string;

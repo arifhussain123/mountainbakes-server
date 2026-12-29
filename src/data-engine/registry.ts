@@ -65,8 +65,9 @@ const ORDER_SELECT = `
   *,
   items:order_items(
     product_id, product_name, category_id, category_name,
-    unit_price, qty, discount, line_total, line_no
-  )
+    unit_price, qty, discount, line_total, line_no, branch_product_code
+  ),
+  special_order:special_orders(order_number, status, verified_by_name)
 `;
 
 const ordersConfig: ResourceConfig = {

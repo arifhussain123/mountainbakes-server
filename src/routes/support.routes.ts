@@ -236,13 +236,14 @@ async function resolveReference(
     // edit_sale_items.
     const { data: items, error: itemsErr } = await db
       .from('order_items')
-      .select('product_id, product_name, category_id, category_name, unit_price, qty, discount')
+      .select('product_id, product_name, category_id, category_name, unit_price, qty, discount, branch_product_code')
       .eq('order_id', data.id)
       .order('line_no', { ascending: true });
     if (itemsErr) throw itemsErr;
 
     const saleItems = (items ?? []).map((it) => ({
       productId: it.product_id,
+      branchProductCode: it.branch_product_code,
       productName: it.product_name,
       categoryId: it.category_id,
       categoryName: it.category_name,

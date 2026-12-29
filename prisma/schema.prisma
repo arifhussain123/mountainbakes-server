@@ -259,6 +259,7 @@ model branches {
   branch_discounts                 branch_discounts[]
   branch_locations                 branch_locations?
   branch_share_payments            branch_share_payments[]
+  branch_special_products          branch_special_products[]
   users_branches_manager_idTousers users?                       @relation("branches_manager_idTousers", fields: [manager_id], references: [id], onUpdate: NoAction, map: "branches_manager_fk")
   cash_transfers                   cash_transfers[]
   customers                        customers[]
@@ -1425,23 +1426,27 @@ model notifications {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model order_items {
-  id            String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  order_id      String      @db.Uuid
-  product_id    String?     @db.Uuid
-  product_name  String
-  category_id   String?     @db.Uuid
-  category_name String?
-  unit_price    Decimal     @db.Decimal(14, 2)
-  qty           Decimal     @db.Decimal(14, 3)
-  discount      Decimal     @default(0) @db.Decimal(14, 2)
-  line_total    Decimal     @db.Decimal(14, 2)
-  line_no       Int
-  categories    categories? @relation(fields: [category_id], references: [id], onUpdate: NoAction)
-  orders        orders      @relation(fields: [order_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  products      products?   @relation(fields: [product_id], references: [id], onUpdate: NoAction)
+  id                      String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  order_id                String                   @db.Uuid
+  product_id              String?                  @db.Uuid
+  product_name            String
+  category_id             String?                  @db.Uuid
+  category_name           String?
+  unit_price              Decimal                  @db.Decimal(14, 2)
+  qty                     Decimal                  @db.Decimal(14, 3)
+  discount                Decimal                  @default(0) @db.Decimal(14, 2)
+  line_total              Decimal                  @db.Decimal(14, 2)
+  line_no                 Int
+  branch_product_id       String?                  @db.Uuid
+  branch_product_code     String?
+  branch_special_products branch_special_products? @relation(fields: [branch_product_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  categories              categories?              @relation(fields: [category_id], references: [id], onUpdate: NoAction)
+  orders                  orders                   @relation(fields: [order_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  products                products?                @relation(fields: [product_id], references: [id], onUpdate: NoAction)
 
   @@index([order_id, line_no], map: "order_items_order_idx")
   @@index([product_id], map: "order_items_product_idx", where: raw("(product_id IS NOT NULL)"))
+  @@index([branch_product_id], map: "order_items_branch_product_idx", where: raw("(branch_product_id IS NOT NULL)"))
 }
 
 model orders {
@@ -1470,11 +1475,13 @@ model orders {
   business_date     DateTime            @db.Date
   created_at        DateTime            @default(now()) @db.Timestamptz(6)
   updated_at        DateTime            @default(now()) @db.Timestamptz(6)
+  special_order_id  String?             @unique(map: "orders_special_order_key", where: raw("(special_order_id IS NOT NULL)")) @db.Uuid
   notification_logs notification_logs[]
   order_items       order_items[]
   branches          branches            @relation(fields: [branch_id], references: [id], onUpdate: NoAction)
   users             users?              @relation(fields: [created_by], references: [id], onUpdate: NoAction)
   customers         customers?          @relation(fields: [customer_id], references: [id], onUpdate: NoAction)
+  special_orders    special_orders?     @relation(fields: [special_order_id, branch_id], references: [id, branch_id], onUpdate: NoAction, map: "orders_special_order_branch_fkey")
 
   @@index([branch_id, business_date, status, payment_method, grand_total, discount_total], map: "orders_branch_business_date_idx")
   @@index([branch_id, created_at(sort: Desc)], map: "orders_branch_created_idx")
@@ -1834,6 +1841,7 @@ model products {
   updated_at                DateTime                    @default(now()) @db.Timestamptz(6)
   stock_code                String                      @unique @default(dbgenerated("next_stock_number()"))
   is_special                Boolean                     @default(false)
+  branch_special_products   branch_special_products?
   event_branch_demand_items event_branch_demand_items[]
   order_items               order_items[]
   product_price_history     product_price_history?
@@ -2130,7 +2138,7 @@ model special_events {
 model special_order_items {
   id                       String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   special_order_id         String                    @db.Uuid
-  product_id               String                    @db.Uuid
+  product_id               String?                   @db.Uuid
   item_name                String
   qty                      Decimal                   @db.Decimal(14, 3)
   amount                   Decimal                   @db.Decimal(14, 2)
@@ -2140,7 +2148,9 @@ model special_order_items {
   stock_transaction_no     String?
   prepared_qty             Decimal?                  @db.Decimal(14, 3)
   verified_qty             Decimal?                  @db.Decimal(14, 3)
-  products                 products                  @relation(fields: [product_id], references: [id], onUpdate: NoAction)
+  branch_product_id        String                    @unique(map: "special_order_items_branch_product_key", where: raw("(branch_product_id IS NOT NULL)")) @db.Uuid
+  branch_special_products  branch_special_products   @relation(fields: [branch_product_id], references: [id], onUpdate: NoAction)
+  products                 products?                 @relation(fields: [product_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   special_orders           special_orders            @relation(fields: [special_order_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
   production_stock_history production_stock_history? @relation(fields: [stock_movement_id], references: [id], onUpdate: NoAction)
 
@@ -2170,6 +2180,7 @@ model special_orders {
   stock_added_at                          DateTime?                      @db.Timestamptz(6)
   created_at                              DateTime                       @default(now()) @db.Timestamptz(6)
   updated_at                              DateTime                       @default(now()) @db.Timestamptz(6)
+  orders                                  orders?
   special_order_items                     special_order_items[]
   users_special_orders_approved_byTousers users?                         @relation("special_orders_approved_byTousers", fields: [approved_by], references: [id], onUpdate: NoAction)
   branches                                branches                       @relation(fields: [branch_id], references: [id], onUpdate: NoAction)
@@ -2177,6 +2188,7 @@ model special_orders {
   users_special_orders_prepared_byTousers users?                         @relation("special_orders_prepared_byTousers", fields: [prepared_by], references: [id], onUpdate: NoAction)
   users_special_orders_verified_byTousers users?                         @relation("special_orders_verified_byTousers", fields: [verified_by], references: [id], onUpdate: NoAction)
 
+  @@unique([id, branch_id], map: "special_orders_id_branch_key")
   @@index([branch_id, business_date(sort: Desc)], map: "special_orders_branch_date_idx")
   @@index([status, business_date(sort: Desc)], map: "special_orders_status_idx")
 }
@@ -2312,6 +2324,7 @@ model users {
   branch_share_payments_branch_share_payments_approved_byTousers       branch_share_payments[]      @relation("branch_share_payments_approved_byTousers")
   branch_share_payments_branch_share_payments_deleted_byTousers        branch_share_payments[]      @relation("branch_share_payments_deleted_byTousers")
   branch_share_payments_branch_share_payments_requested_byTousers      branch_share_payments[]      @relation("branch_share_payments_requested_byTousers")
+  branch_special_products                                              branch_special_products[]
   branches_branches_manager_idTousers                                  branches[]                   @relation("branches_manager_idTousers")
   cash_transfers_cash_transfers_approved_byTousers                     cash_transfers[]             @relation("cash_transfers_approved_byTousers")
   cash_transfers_cash_transfers_created_byTousers                      cash_transfers[]             @relation("cash_transfers_created_byTousers")
@@ -2421,6 +2434,8 @@ model users {
   store_accounts_store_accounts_user_idTousers                         store_accounts?              @relation("store_accounts_user_idTousers")
   store_adjustments                                                    store_adjustments[]
   store_audit_events                                                   store_audit_events[]
+  store_counts_store_counts_created_byTousers                          store_counts[]               @relation("store_counts_created_byTousers")
+  store_counts_store_counts_decided_byTousers                          store_counts[]               @relation("store_counts_decided_byTousers")
   store_demand_items                                                   store_demand_items[]
   store_demands_store_demands_cancelled_byTousers                      store_demands[]              @relation("store_demands_cancelled_byTousers")
   store_demands_store_demands_requested_byTousers                      store_demands[]              @relation("store_demands_requested_byTousers")
@@ -2439,6 +2454,8 @@ model users {
   store_queries_store_queries_raised_byTousers                         store_queries[]              @relation("store_queries_raised_byTousers")
   store_query_messages                                                 store_query_messages[]
   store_receipts                                                       store_receipts[]
+  store_reorders_store_reorders_created_byTousers                      store_reorders[]             @relation("store_reorders_created_byTousers")
+  store_reorders_store_reorders_decided_byTousers                      store_reorders[]             @relation("store_reorders_decided_byTousers")
   supplier_access_tokens                                               supplier_access_tokens[]
   supplier_credits_supplier_credits_decided_byTousers                  supplier_credits[]           @relation("supplier_credits_decided_byTousers")
   supplier_credits_supplier_credits_requested_byTousers                supplier_credits[]           @relation("supplier_credits_requested_byTousers")
@@ -2917,7 +2934,7 @@ model suppliers {
   supplier_code                     String                    @unique @default(dbgenerated("app.next_finance_number('supplier'::text, 'SPL'::text)"))
   name                              String
   contact_person                    String?
-  whatsapp_number                   String?                  @unique(map: "suppliers_whatsapp_live", where: raw("(deleted_at IS NULL)"))
+  whatsapp_number                   String?                   @unique(map: "suppliers_whatsapp_live", where: raw("(deleted_at IS NULL)"))
   phone                             String?
   category                          String?
   address                           String?
@@ -3178,10 +3195,10 @@ model finance_loan_entries {
   approved_at                                    DateTime?            @db.Timestamptz(6)
   users_finance_loan_entries_approved_byTousers  users?               @relation("finance_loan_entries_approved_byTousers", fields: [approved_by], references: [id], onUpdate: NoAction)
   branches                                       branches?            @relation(fields: [branch_id], references: [id], onUpdate: NoAction)
-  ledger_entries                                 ledger_entries?      @relation(fields: [ledger_entry_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   users_finance_loan_entries_cancelled_byTousers users?               @relation("finance_loan_entries_cancelled_byTousers", fields: [cancelled_by], references: [id], onUpdate: NoAction)
   finance_loan_clients                           finance_loan_clients @relation(fields: [client_id], references: [id], onUpdate: NoAction)
   users_finance_loan_entries_created_byTousers   users?               @relation("finance_loan_entries_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction)
+  ledger_entries                                 ledger_entries?      @relation(fields: [ledger_entry_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   ledger_heads                                   ledger_heads         @relation(fields: [ledger_head_id], references: [id], onUpdate: NoAction)
 
   @@index([client_id, business_date, seq], map: "finance_loan_entries_client_idx")
@@ -3251,6 +3268,7 @@ model store_adjustments {
   users                   users?                    @relation(fields: [created_by], references: [id], onUpdate: NoAction)
   store_items             store_items               @relation(fields: [item_id], references: [id], onUpdate: NoAction)
   store_batch_allocations store_batch_allocations[]
+  store_count_items       store_count_items[]
   store_movements         store_movements[]
 
   @@index([business_date(sort: Desc), created_at(sort: Desc)], map: "store_adjustments_date_idx")
@@ -3397,12 +3415,14 @@ model store_departments {
   created_at            DateTime                @default(now()) @db.Timestamptz(6)
   updated_at            DateTime                @default(now()) @db.Timestamptz(6)
   store_accounts        store_accounts[]
+  store_counts          store_counts[]
   store_demands         store_demands[]
   store_features        store_features[]
   store_issues          store_issues[]
   store_price_requests  store_price_requests[]
   store_purchase_orders store_purchase_orders[]
   store_receipts        store_receipts[]
+  store_reorders        store_reorders[]
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -3559,6 +3579,7 @@ model store_items {
   store_adjustments          store_adjustments[]
   store_batch_allocations    store_batch_allocations[]
   store_batches              store_batches[]
+  store_count_items          store_count_items[]
   store_demand_items         store_demand_items[]
   store_issue_items          store_issue_items[]
   store_item_barcodes        store_item_barcodes[]
@@ -3570,6 +3591,7 @@ model store_items {
   store_movements            store_movements[]
   store_price_requests       store_price_requests?
   store_purchase_order_lines store_purchase_order_lines[]
+  store_reorder_items        store_reorder_items[]
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -3679,14 +3701,21 @@ model store_purchase_orders {
   approved_at                                    DateTime?                    @db.Timestamptz(6)
   created_at                                     DateTime                     @default(now()) @db.Timestamptz(6)
   updated_at                                     DateTime                     @default(now()) @db.Timestamptz(6)
+  reorder_id                                     String?                      @db.Uuid
+  client_request_id                              String?                      @unique @db.Uuid
+  sent_at                                        DateTime?                    @db.Timestamptz(6)
+  sent_by_name                                   String?
   store_purchase_order_lines                     store_purchase_order_lines[]
   users_store_purchase_orders_approved_byTousers users?                       @relation("store_purchase_orders_approved_byTousers", fields: [approved_by], references: [id], onUpdate: NoAction)
   users_store_purchase_orders_created_byTousers  users?                       @relation("store_purchase_orders_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction)
+  store_reorders                                 store_reorders?              @relation(fields: [reorder_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
   store_departments                              store_departments            @relation(fields: [store_id], references: [id], onUpdate: NoAction)
   suppliers                                      suppliers                    @relation(fields: [supplier_id], references: [id], onUpdate: NoAction)
+  store_receipts                                 store_receipts[]
 
   @@index([status, order_date(sort: Desc)], map: "store_purchase_orders_status_idx")
   @@index([supplier_id], map: "store_purchase_orders_supplier_idx")
+  @@index([reorder_id], map: "store_purchase_orders_reorder_idx")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -3736,27 +3765,31 @@ model store_query_messages {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model store_receipts {
-  id                String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  receipt_no        String            @unique @default(dbgenerated("app.next_store_number('store_receipt'::text, 'RCV'::text)"))
-  store_id          String            @db.Uuid
-  receipt_date      DateTime          @db.Date
-  supplier_id       String?           @db.Uuid
-  supplier_name     String
-  invoice_no        String?
-  remarks           String?
-  total_amount      Decimal           @default(0) @db.Decimal(14, 2)
-  client_request_id String?           @unique @db.Uuid
-  received_by       String?           @db.Uuid
-  received_by_name  String?
-  created_at        DateTime          @default(now()) @db.Timestamptz(6)
-  store_batches     store_batches[]
-  store_movements   store_movements[]
-  store_queries     store_queries[]
-  users             users?            @relation(fields: [received_by], references: [id], onUpdate: NoAction)
-  store_departments store_departments @relation(fields: [store_id], references: [id], onUpdate: NoAction)
-  suppliers         suppliers?        @relation(fields: [supplier_id], references: [id], onUpdate: NoAction)
+  id                    String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  receipt_no            String                 @unique @default(dbgenerated("app.next_store_number('store_receipt'::text, 'RCV'::text)"))
+  store_id              String                 @db.Uuid
+  receipt_date          DateTime               @db.Date
+  supplier_id           String?                @db.Uuid
+  supplier_name         String
+  invoice_no            String?
+  remarks               String?
+  total_amount          Decimal                @default(0) @db.Decimal(14, 2)
+  client_request_id     String?                @unique @db.Uuid
+  received_by           String?                @db.Uuid
+  received_by_name      String?
+  created_at            DateTime               @default(now()) @db.Timestamptz(6)
+  po_id                 String?                @db.Uuid
+  store_batches         store_batches[]
+  store_movements       store_movements[]
+  store_queries         store_queries[]
+  store_purchase_orders store_purchase_orders? @relation(fields: [po_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  users                 users?                 @relation(fields: [received_by], references: [id], onUpdate: NoAction)
+  store_departments     store_departments      @relation(fields: [store_id], references: [id], onUpdate: NoAction)
+  suppliers             suppliers?             @relation(fields: [supplier_id], references: [id], onUpdate: NoAction)
 
   @@index([receipt_date(sort: Desc), created_at(sort: Desc)], map: "store_receipts_date_idx")
+  @@index([po_id], map: "store_receipts_po_idx")
+  @@index([supplier_id], map: "store_receipts_supplier_idx")
 }
 
 model store_supplier_name_map {
@@ -3768,6 +3801,167 @@ model store_supplier_name_map {
   receipts_linked  Int       @default(0)
   created_at       DateTime  @default(now()) @db.Timestamptz(6)
   suppliers        suppliers @relation(fields: [supplier_id], references: [id], onUpdate: NoAction)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+model branch_special_products {
+  id                  String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  branch_id           String               @db.Uuid
+  branch_seq          Int
+  product_code        String               @unique
+  name                String
+  description         String               @default("")
+  unit_price          Decimal              @default(0) @db.Decimal(14, 2)
+  legacy_product_id   String?              @unique @db.Uuid
+  created_by          String?              @db.Uuid
+  created_by_name     String?
+  created_at          DateTime             @default(now()) @db.Timestamptz(6)
+  branches            branches             @relation(fields: [branch_id], references: [id], onUpdate: NoAction)
+  users               users?               @relation(fields: [created_by], references: [id], onUpdate: NoAction)
+  products            products?            @relation(fields: [legacy_product_id], references: [id], onUpdate: NoAction)
+  order_items         order_items[]
+  special_order_items special_order_items?
+
+  @@unique([branch_id, branch_seq])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model finance_month_ledger_events {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  month           DateTime @db.Date
+  action          String
+  previous_values Json?
+  new_values      Json?
+  reason          String?
+  actor_id        String?  @db.Uuid
+  actor_name      String?
+  actor_role      String?
+  created_at      DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+
+  @@index([month, created_at(sort: Desc)], map: "finance_month_ledger_events_month_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
+model finance_month_ledgers {
+  id                       String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  month                    DateTime  @unique @db.Date
+  opening_balance          Decimal?  @db.Decimal(14, 2)
+  opening_remarks          String?
+  opening_status           String?
+  opening_created_by       String?   @db.Uuid
+  opening_created_by_name  String?
+  opening_created_at       DateTime? @db.Timestamptz(6)
+  opening_approved_by      String?   @db.Uuid
+  opening_approved_by_name String?
+  opening_approved_at      DateTime? @db.Timestamptz(6)
+  status                   String    @default("open")
+  is_frozen                Boolean?  @default(dbgenerated("(status = 'frozen'::text)"))
+  total_income             Decimal?  @db.Decimal(14, 2)
+  total_expense            Decimal?  @db.Decimal(14, 2)
+  closing_balance          Decimal?  @db.Decimal(14, 2)
+  entry_count              Int?
+  closed_at                DateTime? @db.Timestamptz(6)
+  closed_by                String?   @db.Uuid
+  closed_by_name           String?
+  reopened_at              DateTime? @db.Timestamptz(6)
+  reopened_by              String?   @db.Uuid
+  reopened_by_name         String?
+  reopen_reason            String?
+  created_at               DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at               DateTime  @default(now()) @db.Timestamptz(6)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model store_count_items {
+  id                String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  count_id          String             @db.Uuid
+  line_no           Int
+  item_id           String             @db.Uuid
+  item_name         String
+  unit              String
+  system_qty        Decimal            @db.Decimal(14, 3)
+  counted_qty       Decimal            @db.Decimal(14, 3)
+  diff_value        Decimal            @default(0) @db.Decimal(14, 2)
+  adjustment_id     String?            @db.Uuid
+  store_adjustments store_adjustments? @relation(fields: [adjustment_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  store_counts      store_counts       @relation(fields: [count_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  store_items       store_items        @relation(fields: [item_id], references: [id], onUpdate: NoAction)
+
+  @@unique([count_id, item_id])
+  @@index([item_id], map: "store_count_items_item_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model store_counts {
+  id                                   String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  count_no                             String              @unique @default(dbgenerated("app.next_store_number('store_count'::text, 'CNT'::text)"))
+  store_id                             String              @db.Uuid
+  count_date                           DateTime            @db.Date
+  status                               String              @default("pending")
+  reason                               String?
+  client_request_id                    String?             @unique @db.Uuid
+  created_by                           String?             @db.Uuid
+  created_by_name                      String?
+  created_at                           DateTime            @default(now()) @db.Timestamptz(6)
+  decided_by                           String?             @db.Uuid
+  decided_by_name                      String?
+  decided_at                           DateTime?           @db.Timestamptz(6)
+  decision_note                        String?
+  store_count_items                    store_count_items[]
+  users_store_counts_created_byTousers users?              @relation("store_counts_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction)
+  users_store_counts_decided_byTousers users?              @relation("store_counts_decided_byTousers", fields: [decided_by], references: [id], onUpdate: NoAction)
+  store_departments                    store_departments   @relation(fields: [store_id], references: [id], onUpdate: NoAction)
+
+  @@index([count_date(sort: Desc), created_at(sort: Desc)], map: "store_counts_date_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model store_reorder_items {
+  id             String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  order_id       String         @db.Uuid
+  line_no        Int
+  item_id        String         @db.Uuid
+  item_name      String
+  unit           String
+  supplier_name  String?
+  package_name   String
+  package_qty    Decimal        @db.Decimal(14, 3)
+  packages       Int
+  price          Decimal?       @db.Decimal(14, 2)
+  amount         Decimal        @default(0) @db.Decimal(14, 2)
+  store_items    store_items    @relation(fields: [item_id], references: [id], onUpdate: NoAction)
+  store_reorders store_reorders @relation(fields: [order_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([order_id, item_id])
+  @@index([item_id], map: "store_reorder_items_item_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model store_reorders {
+  id                                     String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  order_no                               String                  @unique @default(dbgenerated("app.next_store_number('store_reorder'::text, 'ORD'::text)"))
+  store_id                               String                  @db.Uuid
+  order_date                             DateTime                @db.Date
+  status                                 String                  @default("pending")
+  note                                   String?
+  total_amount                           Decimal                 @default(0) @db.Decimal(14, 2)
+  client_request_id                      String?                 @unique @db.Uuid
+  created_by                             String?                 @db.Uuid
+  created_by_name                        String?
+  created_at                             DateTime                @default(now()) @db.Timestamptz(6)
+  decided_by                             String?                 @db.Uuid
+  decided_by_name                        String?
+  decided_at                             DateTime?               @db.Timestamptz(6)
+  decision_note                          String?
+  store_purchase_orders                  store_purchase_orders[]
+  store_reorder_items                    store_reorder_items[]
+  users_store_reorders_created_byTousers users?                  @relation("store_reorders_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction)
+  users_store_reorders_decided_byTousers users?                  @relation("store_reorders_decided_byTousers", fields: [decided_by], references: [id], onUpdate: NoAction)
+  store_departments                      store_departments       @relation(fields: [store_id], references: [id], onUpdate: NoAction)
+
+  @@index([order_date(sort: Desc), created_at(sort: Desc)], map: "store_reorders_date_idx")
 }
 
 enum app_theme {

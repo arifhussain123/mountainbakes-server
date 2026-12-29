@@ -53,6 +53,8 @@ export interface SupportEditableField {
  */
 export interface SupportSaleItem {
   productId: string | null;
+  /** Set on a Special Order line, whose product is the branch's own and has no `productId`. */
+  branchProductCode?: string | null;
   productName: string;
   categoryId: string | null;
   categoryName: string | null;

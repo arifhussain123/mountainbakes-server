@@ -4,40 +4,41 @@ import { authenticate, type AuthRequest } from '../middleware/auth';
 import { requireRole } from '../middleware/requireRole';
 import { validate } from '../middleware/validate';
 import { idempotent } from '../middleware/idempotency';
+import { requireInsideGeofence } from '../middleware/requireInsideGeofence';
 import {
   CreateSpecialOrderSchema,
   PrepareSpecialOrderSchema,
+  UpdateSpecialOrderSchema,
   VerifySpecialOrderSchema,
   BRANCH_ROLES,
   isBranchRole,
   businessDateStr,
   businessDaysAgoStr,
   type CreateSpecialOrderInput,
+  type UpdateSpecialOrderInput,
+  type VerifySpecialOrderInput,
 } from '../shared';
 import { bindAttachments, listAttachmentsFor } from '../services/attachments.service';
 import { notify } from '../services/push.service';
+import { resolveTaxRate } from '../services/settings.service';
 import { resolveClientBusinessDate } from '../utils/clientBusinessDate';
 import { rowToApi } from '../utils/case';
-import { invalidate } from '../utils/cache';
 
 const db = dbFor('special-orders');
 
 /**
- * Special Orders — a branch's one-off, sent straight to Production.
+ * Special Orders — a branch's one-off, owned by that branch throughout.
  *
- *   POST /                branch raises it              → pending
- *   PUT  /:id/prepare     Production prepared it        → awaiting_verification
- *                                                         + PRODUCTION STOCK
- *   PUT  /:id/verify      branch verifies & approves,   → approved
- *                         WITH PHOTO                      + BRANCH STOCK
- *   PUT  /:id/approve     legacy only — finishes an order verified before
- *                         migration 145
+ *   POST /                branch raises it                   → pending
+ *   PUT  /:id             branch corrects it while pending
+ *   PUT  /:id/prepare     Production sends it to be verified → awaiting_verification
+ *   PUT  /:id/verify      branch verifies, WITH PHOTO        → approved
+ *                                                              + one sale in the
+ *                                                              branch's sale record
  *
- * NOT a demand, and nothing here touches `production_orders`: see migration 143
- * for why that separation is structural rather than a flag. There is also no
- * stock endpoint in this file, by design — each stock movement is written by
- * the step that causes it (migration 145), so there is no second, manual way to
- * add the same units to either stock.
+ * No step writes Admin items, Production Stock or branch stock, and none touches
+ * `production_orders`: a Special Order is not a demand. Its products live in
+ * `branch_special_products`, numbered per branch.
  *
  * Every state change is an RPC that does its own check-and-set in one
  * transaction; the handlers below authorise, validate and translate.
@@ -54,8 +55,11 @@ const OPEN_STATUSES = ['pending', 'awaiting_verification', 'verified'] as const;
 const ORDER_SELECT = `
   *,
   items:special_order_items(
-    id, product_id, item_name, qty, prepared_qty, verified_qty, amount, description, line_no,
-    stock_movement_id, stock_transaction_no
+    id, item_name, qty, prepared_qty, verified_qty, amount, description, line_no,
+    branch_product:branch_special_products(
+      product_code,
+      sold:order_items(sale:orders(id, order_number, business_date, payment_method))
+    )
   )
 `;
 
@@ -66,8 +70,10 @@ const ITEMS_ORDER = { referencedTable: 'special_order_items', ascending: true } 
  * two per order. The request photo belongs to the ITEM; the verification photo
  * belongs to the ORDER, under a different entity. They are read separately and
  * returned under separate keys.
+ *
+ * `withSales` is false for Production: the sale is the branch's record.
  */
-async function toApi(rows: Record<string, unknown>[]): Promise<Record<string, unknown>[]> {
+async function toApi(rows: Record<string, unknown>[], withSales: boolean): Promise<Record<string, unknown>[]> {
   const orders = rowToApi<Record<string, unknown>[]>(rows);
   const itemIds = orders.flatMap((o) => ((o['items'] ?? []) as { id: string }[]).map((i) => i.id));
 
@@ -78,23 +84,31 @@ async function toApi(rows: Record<string, unknown>[]): Promise<Record<string, un
       : Promise.resolve(new Map()),
   ]);
 
-  return orders.map(({ businessDate, ...o }) => {
+  type Sale = { id: string; orderNumber: string };
+  return orders.map(({ businessDate, stockAddedAt: _stockAddedAt, ...o }) => {
+    const sales = new Map<string, Sale>();
     // numeric columns arrive from PostgREST as strings — coerce once, here.
     const qtyOrNull = (v: unknown) => (v === null || v === undefined ? null : Number(v));
-    const items = ((o['items'] ?? []) as Record<string, unknown>[]).map((i) => ({
-      ...i,
-      qty: Number(i['qty'] ?? 0),
-      preparedQty: qtyOrNull(i['preparedQty']),
-      verifiedQty: qtyOrNull(i['verifiedQty']),
-      amount: Number(i['amount'] ?? 0),
-      requestPhotos: requestPhotos.get(String(i['id'])) ?? [],
-    }));
+    const items = ((o['items'] ?? []) as Record<string, unknown>[]).map(({ branchProduct, ...i }) => {
+      const product = branchProduct as { productCode: string; sold: { sale: Sale }[] } | null;
+      for (const { sale } of product?.sold ?? []) sales.set(sale.id, sale);
+      return {
+        ...i,
+        productCode: product?.productCode ?? '',
+        qty: Number(i['qty'] ?? 0),
+        preparedQty: qtyOrNull(i['preparedQty']),
+        verifiedQty: qtyOrNull(i['verifiedQty']),
+        amount: Number(i['amount'] ?? 0),
+        requestPhotos: requestPhotos.get(String(i['id'])) ?? [],
+      };
+    });
     return {
       ...o,
       date: businessDate,
       items,
       totalAmount: items.reduce((sum, i) => sum + i.amount, 0),
       verificationPhotos: verificationPhotos.get(String(o['id'])) ?? [],
+      sales: withSales ? [...sales.values()] : [],
     };
   });
 }
@@ -140,7 +154,7 @@ router.post('/', requireRole(...BRANCH_ROLES), idempotent('special_order.create'
 
     const businessDate = await resolveClientBusinessDate(claimedDate, req.user!.role, new Date());
 
-    // Order + items + any hidden product, in one transaction. `amount` is sent
+    // Order + items + a Product ID each, in one transaction. `amount` is sent
     // exactly as entered and stored on the item; nothing reads a price list.
     const { data, error } = await db.rpc('create_special_order', {
       p_branch_id: branchId,
@@ -157,10 +171,6 @@ router.post('/', requireRole(...BRANCH_ROLES), idempotent('special_order.create'
       | { status: 'ok'; id: string; orderNumber: string; items: { id: string; lineNo: number }[] }
       | { status: 'invalid'; error: string };
     if (result.status === 'invalid') { res.status(400).json({ error: result.error }); return; }
-
-    // A new special name mints a hidden product, which changes what
-    // GET /api/products?includeSpecial=true returns.
-    invalidate('products');
 
     // Each row's photo is bound to ITS item, matched by line number rather than
     // by array position.
@@ -196,17 +206,52 @@ router.post('/', requireRole(...BRANCH_ROLES), idempotent('special_order.create'
   }
 });
 
+// PUT /api/special-orders/:id — the branch corrects its own order, until
+// Production has acted on it.
+router.put('/:id', requireRole(...BRANCH_ROLES), validate(UpdateSpecialOrderSchema), async (req: AuthRequest, res, next) => {
+  try {
+    const { items, requiredDate } = req.body as UpdateSpecialOrderInput;
+    const { data, error } = await db.rpc('update_special_order', {
+      p_order_id: req.params['id']!,
+      p_branch_id: req.user!.branchId,
+      p_by: req.user!.uid,
+      p_by_name: req.user!.email,
+      p_items: items,
+      p_required_date: requiredDate ?? null,
+    });
+    if (error) throw error;
+
+    const result = data as { status: string; current?: string; error?: string };
+    if (result.status === 'invalid') { res.status(400).json({ error: result.error }); return; }
+    if (result.status === 'forbidden') { res.status(403).json({ error: 'This Special Order belongs to a different branch' }); return; }
+    if (result.status === 'invalid_status') {
+      res.status(409).json({ error: 'Production has already sent this Special Order to be verified, so it can no longer be changed' });
+      return;
+    }
+    if (result.status !== 'ok') { res.status(404).json({ error: 'Special Order not found' }); return; }
+    res.json({ success: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/** Finished orders returned by one `?history=1` read, newest first. */
+const HISTORY_LIMIT = 300;
+
 // GET /api/special-orders — everything still open, plus the last 7 business
-// days of finished ones. A branch role sees ONLY its own branch; that scope is
-// the token's branch and cannot be widened by a query parameter.
+// days of finished ones; `?history=1` is every finished one instead. A branch
+// role sees ONLY its own branch; that scope is the token's branch and cannot be
+// widened by a query parameter.
 router.get('/', requireRole(...BRANCH_ROLES, ...PRODUCTION_ROLES), async (req: AuthRequest, res, next) => {
   try {
     let query = db
       .from('special_orders')
       .select(ORDER_SELECT)
-      .or(`status.in.(${OPEN_STATUSES.join(',')}),business_date.gte.${businessDaysAgoStr(6)}`)
       .order('submitted_at', { ascending: false })
       .order('line_no', ITEMS_ORDER);
+    query = req.query['history'] === '1'
+      ? query.eq('status', 'approved').limit(HISTORY_LIMIT)
+      : query.or(`status.in.(${OPEN_STATUSES.join(',')}),business_date.gte.${businessDaysAgoStr(6)}`);
 
     if (isBranchRole(req.user!.role)) {
       if (!req.user!.branchId) { res.json({ orders: [], total: 0 }); return; }
@@ -218,16 +263,15 @@ router.get('/', requireRole(...BRANCH_ROLES, ...PRODUCTION_ROLES), async (req: A
     const { data, error } = await query;
     if (error) throw error;
 
-    const orders = await toApi((data ?? []) as Record<string, unknown>[]);
+    const orders = await toApi((data ?? []) as Record<string, unknown>[], req.user!.role !== 'production_user');
     res.json({ orders, total: orders.length });
   } catch (err) {
     next(err);
   }
 });
 
-// PUT /api/special-orders/:id/prepare — Production marks it prepared and hands
-// it to the branch to verify. The prepared quantity goes into Production Stock
-// here, in the same transaction — nobody enters it into stock separately.
+// PUT /api/special-orders/:id/prepare — Production sends the demand to its
+// branch to verify, with how many it made. No stock moves.
 //
 // The body is optional: with none, every item is prepared in full. A prepared
 // quantity is stored beside the requested one, never over it.
@@ -254,8 +298,8 @@ router.put('/:id/prepare', requireRole(...PRODUCTION_ROLES), validate(PrepareSpe
 
     await notify({
       type: 'production_reviewed',
-      title: `Special Order ${result.orderNumber} Prepared — Please Verify`,
-      message: 'Production has prepared your Special Order. Check what you received and upload a photo to verify — it is added to your stock when you do.',
+      title: `Special Order ${result.orderNumber} — Please Verify`,
+      message: 'Production has sent your Special Order for verification. Check what you received, add a photo and the payment method — it is saved in your Sale Records when you verify.',
       targetRole: 'branch_manager',
       branchId: result.branchId!,
       relatedId: id,
@@ -267,21 +311,19 @@ router.put('/:id/prepare', requireRole(...PRODUCTION_ROLES), validate(PrepareSpe
   }
 });
 
-// PUT /api/special-orders/:id/verify — the branch's VERIFY & APPROVE: it
-// confirms what it received and attaches its photo. Scoped to the owning branch.
-// This is the step that puts the item in BRANCH STOCK, where it is sold from.
+// PUT /api/special-orders/:id/verify — the branch confirms what it received,
+// with its photo and how it was paid. Scoped to the owning branch. This writes
+// the sale to the branch's sale record, so it follows the till's rules: inside
+// the branch area, and on a business day that is still open.
 //
 // Safe to repeat. `idempotent` replays the first answer to a re-send under the
-// same key (the offline queue), and without a key a repeat — a second tap on a
-// slow connection — is answered as the success it already was, without touching
-// a ledger. Either way branch stock is credited once.
-router.put('/:id/verify', requireRole(...BRANCH_ROLES), idempotent('special_order.verify'), validate(VerifySpecialOrderSchema), async (req: AuthRequest, res, next) => {
+// same key, and without a key a repeat — a second tap on a slow connection — is
+// answered as the success it already was. The database allows one sale per
+// Special Order either way.
+router.put('/:id/verify', requireRole(...BRANCH_ROLES), idempotent('special_order.verify'), validate(VerifySpecialOrderSchema), requireInsideGeofence('special_order.verify'), async (req: AuthRequest, res, next) => {
   try {
     const id = req.params['id']!;
-    const { attachmentIds, items = [] } = req.body as {
-      attachmentIds: string[];
-      items?: { itemId: string; receivedQty: number }[];
-    };
+    const { attachmentIds, items = [], paymentMethod } = req.body as VerifySpecialOrderInput;
 
     // Checked before the photo is bound, so a photo can never be attached to
     // another branch's order or to one that is not waiting for it. The RPC
@@ -304,10 +346,15 @@ router.put('/:id/verify', requireRole(...BRANCH_ROLES), idempotent('special_orde
       return;
     }
     if (order.status !== 'awaiting_verification') {
-      const p = statusProblem({ status: 'invalid_status', current: order.status as string }, 'prepared by Production');
+      const p = statusProblem({ status: 'invalid_status', current: order.status as string }, 'sent for verification by Production');
       res.status(p.code).json({ error: p.error });
       return;
     }
+
+    const [businessDate, taxRate] = await Promise.all([
+      resolveClientBusinessDate(undefined, req.user!.role),
+      resolveTaxRate(),
+    ]);
 
     // A retry after a half-finished attempt arrives with photos this order
     // already holds. Bind only the ones it does not, so the retry completes
@@ -333,8 +380,10 @@ router.put('/:id/verify', requireRole(...BRANCH_ROLES), idempotent('special_orde
       p_branch_id: req.user!.branchId,
       p_by: req.user!.uid,
       p_by_name: req.user!.email,
+      p_payment_method: paymentMethod,
       p_items: items,
-      p_business_date: businessDateStr(),
+      p_business_date: businessDate,
+      p_tax_rate: taxRate,
     });
     if (error) throw error;
 
@@ -343,7 +392,10 @@ router.put('/:id/verify', requireRole(...BRANCH_ROLES), idempotent('special_orde
       current?: string;
       error?: string;
       orderNumber?: string;
-      movements?: { itemName: string; requestedQty: number | string; preparedQty: number | string; verifiedQty: number | string }[];
+      saleId?: string | null;
+      saleNumber?: string | null;
+      saleTotal?: number | string | null;
+      items?: { itemName: string; requestedQty: number | string; preparedQty: number | string; verifiedQty: number | string }[];
     };
     if (result.status === 'already_verified') {
       res.json({ success: true, status: 'approved', alreadyVerified: true });
@@ -359,12 +411,12 @@ router.put('/:id/verify', requireRole(...BRANCH_ROLES), idempotent('special_orde
       return;
     }
     if (result.status !== 'ok') {
-      const p = statusProblem(result, 'prepared by Production');
+      const p = statusProblem(result, 'sent for verification by Production');
       res.status(p.code).json({ error: p.error });
       return;
     }
 
-    const movements = (result.movements ?? []).map((m) => ({
+    const received = (result.items ?? []).map((m) => ({
       itemName: m.itemName,
       requestedQty: Number(m.requestedQty),
       preparedQty: Number(m.preparedQty),
@@ -373,74 +425,20 @@ router.put('/:id/verify', requireRole(...BRANCH_ROLES), idempotent('special_orde
 
     await notify({
       type: 'production_order_verified',
-      title: `Special Order ${result.orderNumber} Verified & Approved`,
+      title: `Special Order ${result.orderNumber} Verified`,
       message:
         `${req.user!.branchName || 'A branch'} verified its Special Order with a photo — ` +
-        movements.map((m) => `${m.itemName}: received ${m.verifiedQty} of ${m.preparedQty} prepared`).join(' · '),
+        received.map((m) => `${m.itemName}: received ${m.verifiedQty} of ${m.preparedQty} prepared`).join(' · '),
       targetRole: 'production_user',
       branchId: null,
-      relatedId: id,
-    });
-
-    res.json({ success: true, status: 'approved', movements });
-  } catch (err) {
-    next(err);
-  }
-});
-
-// PUT /api/special-orders/:id/approve — LEGACY. Finishes an order that was
-// verified before migration 145 and is still waiting on Production: it flips
-// verified → approved and books that order's stock in one transaction
-// (migration 144). Nothing raised since can reach 'verified' — the branch's own
-// verification now approves the order and moves its stock — so for a new order
-// this route has nothing to do and refuses.
-//
-// Safe to retry. The RPC only acts on a 'verified' order, so a repeat finds it
-// already 'approved', moves nothing, and is answered as the success it already
-// was — never a second stock movement, and not an error the caller has to
-// puzzle over.
-router.put('/:id/approve', requireRole(...PRODUCTION_ROLES), async (req: AuthRequest, res, next) => {
-  try {
-    const id = req.params['id']!;
-    const { data, error } = await db.rpc('approve_special_order', {
-      p_order_id: id,
-      p_by: req.user!.uid,
-      p_by_name: req.user!.email,
-      p_business_date: businessDateStr(),
-    });
-    if (error) throw error;
-
-    const result = data as {
-      status: string;
-      current?: string;
-      branchId?: string;
-      orderNumber?: string;
-      movements?: { itemName: string; qty: number | string; stockTransactionNo: string | null }[];
-    };
-
-    if (result.status === 'invalid_status' && result.current === 'approved') {
-      res.json({ success: true, status: 'approved', alreadyApproved: true });
-      return;
-    }
-    if (result.status !== 'ok') {
-      const p = statusProblem(result, 'verified by the branch');
-      res.status(p.code).json({ error: p.error });
-      return;
-    }
-
-    await notify({
-      type: 'production_reviewed',
-      title: `Special Order ${result.orderNumber} Approved`,
-      message: 'Your verified Special Order has been approved and added to your stock.',
-      targetRole: 'branch_manager',
-      branchId: result.branchId!,
       relatedId: id,
     });
 
     res.json({
       success: true,
       status: 'approved',
-      movements: (result.movements ?? []).map((m) => ({ ...m, qty: Number(m.qty) })),
+      items: received,
+      sale: result.saleId ? { id: result.saleId, orderNumber: result.saleNumber, grandTotal: Number(result.saleTotal) } : null,
     });
   } catch (err) {
     next(err);

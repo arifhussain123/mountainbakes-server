@@ -244,6 +244,39 @@
   },
   {
    "columns": [
+    "branch_id"
+   ],
+   "name": "branch_special_products_branch_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "branches",
+   "table": "branch_special_products"
+  },
+  {
+   "columns": [
+    "created_by"
+   ],
+   "name": "branch_special_products_created_by_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "users",
+   "table": "branch_special_products"
+  },
+  {
+   "columns": [
+    "legacy_product_id"
+   ],
+   "name": "branch_special_products_legacy_product_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "products",
+   "table": "branch_special_products"
+  },
+  {
+   "columns": [
     "manager_id"
    ],
    "name": "branches_manager_fk",
@@ -1256,6 +1289,17 @@
   },
   {
    "columns": [
+    "item_id"
+   ],
+   "name": "ingredient_stock_item_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "purchase_items",
+   "table": "ingredient_stock"
+  },
+  {
+   "columns": [
     "created_by"
    ],
    "name": "ingredient_stock_movements_created_by_fkey",
@@ -1275,17 +1319,6 @@
    ],
    "refTable": "purchase_items",
    "table": "ingredient_stock_movements"
-  },
-  {
-   "columns": [
-    "item_id"
-   ],
-   "name": "ingredient_stock_item_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "purchase_items",
-   "table": "ingredient_stock"
   },
   {
    "columns": [
@@ -1520,6 +1553,17 @@
   },
   {
    "columns": [
+    "branch_product_id"
+   ],
+   "name": "order_items_branch_product_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "branch_special_products",
+   "table": "order_items"
+  },
+  {
+   "columns": [
     "category_id"
    ],
    "name": "order_items_category_id_fkey",
@@ -1582,6 +1626,19 @@
     "id"
    ],
    "refTable": "customers",
+   "table": "orders"
+  },
+  {
+   "columns": [
+    "special_order_id",
+    "branch_id"
+   ],
+   "name": "orders_special_order_branch_fkey",
+   "refColumns": [
+    "id",
+    "branch_id"
+   ],
+   "refTable": "special_orders",
    "table": "orders"
   },
   {
@@ -1905,6 +1962,17 @@
   },
   {
    "columns": [
+    "product_id"
+   ],
+   "name": "production_stock_product_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "products",
+   "table": "production_stock"
+  },
+  {
+   "columns": [
     "branch_id"
    ],
    "name": "production_stock_history_branch_id_fkey",
@@ -1946,17 +2014,6 @@
    ],
    "refTable": "production_orders",
    "table": "production_stock_history"
-  },
-  {
-   "columns": [
-    "product_id"
-   ],
-   "name": "production_stock_product_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "products",
-   "table": "production_stock"
   },
   {
    "columns": [
@@ -2367,6 +2424,17 @@
   },
   {
    "columns": [
+    "product_id"
+   ],
+   "name": "return_stock_product_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "products",
+   "table": "return_stock"
+  },
+  {
+   "columns": [
     "branch_id"
    ],
    "name": "return_stock_history_branch_id_fkey",
@@ -2408,17 +2476,6 @@
    ],
    "refTable": "production_returns",
    "table": "return_stock_history"
-  },
-  {
-   "columns": [
-    "product_id"
-   ],
-   "name": "return_stock_product_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "products",
-   "table": "return_stock"
   },
   {
    "columns": [
@@ -2521,6 +2578,17 @@
   },
   {
    "columns": [
+    "branch_product_id"
+   ],
+   "name": "special_order_items_branch_product_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "branch_special_products",
+   "table": "special_order_items"
+  },
+  {
+   "columns": [
     "product_id"
    ],
    "name": "special_order_items_product_id_fkey",
@@ -2611,6 +2679,28 @@
    "columns": [
     "branch_id"
    ],
+   "name": "stock_branch_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "branches",
+   "table": "stock"
+  },
+  {
+   "columns": [
+    "product_id"
+   ],
+   "name": "stock_product_id_fkey",
+   "refColumns": [
+    "id"
+   ],
+   "refTable": "products",
+   "table": "stock"
+  },
+  {
+   "columns": [
+    "branch_id"
+   ],
    "name": "stock_audit_log_branch_id_fkey",
    "refColumns": [
     "id"
@@ -2661,28 +2751,6 @@
    ],
    "refTable": "products",
    "table": "stock_history"
-  },
-  {
-   "columns": [
-    "branch_id"
-   ],
-   "name": "stock_branch_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "branches",
-   "table": "stock"
-  },
-  {
-   "columns": [
-    "product_id"
-   ],
-   "name": "stock_product_id_fkey",
-   "refColumns": [
-    "id"
-   ],
-   "refTable": "products",
-   "table": "stock"
   },
   {
    "columns": [
@@ -4606,37 +4674,6 @@
     "volatility": "v"
    }
   ],
-  "approve_special_order": [
-   {
-    "args": [
-     {
-      "hasDefault": false,
-      "name": "p_order_id",
-      "type": "uuid"
-     },
-     {
-      "hasDefault": false,
-      "name": "p_by",
-      "type": "uuid"
-     },
-     {
-      "hasDefault": false,
-      "name": "p_by_name",
-      "type": "text"
-     },
-     {
-      "hasDefault": false,
-      "name": "p_business_date",
-      "type": "date"
-     }
-    ],
-    "name": "approve_special_order",
-    "returnType": "jsonb",
-    "returns": "scalar",
-    "returnsSet": false,
-    "volatility": "v"
-   }
-  ],
   "backup_database_info": [
    {
     "args": [],
@@ -5090,6 +5127,77 @@
     "name": "correct_production_order",
     "returnType": "jsonb",
     "returns": "scalar",
+    "returnsSet": false,
+    "volatility": "v"
+   }
+  ],
+  "correct_rejected_cash_transfer": [
+   {
+    "args": [
+     {
+      "hasDefault": false,
+      "name": "p_id",
+      "type": "uuid"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_cash",
+      "type": "numeric"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_easypaisa",
+      "type": "numeric"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_bank",
+      "type": "numeric"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_fuel",
+      "type": "numeric"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_note",
+      "type": "text"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_business_date",
+      "type": "date"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_approve",
+      "type": "boolean"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_actor_id",
+      "type": "uuid"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_actor_name",
+      "type": "text"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_today",
+      "type": "date"
+     },
+     {
+      "hasDefault": true,
+      "name": "p_approval_note",
+      "type": "text"
+     }
+    ],
+    "name": "correct_rejected_cash_transfer",
+    "returnType": "public.cash_transfers",
+    "returns": "composite",
     "returnsSet": false,
     "volatility": "v"
    }
@@ -8771,6 +8879,47 @@
     "volatility": "v"
    }
   ],
+  "update_special_order": [
+   {
+    "args": [
+     {
+      "hasDefault": false,
+      "name": "p_order_id",
+      "type": "uuid"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_branch_id",
+      "type": "uuid"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_by",
+      "type": "uuid"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_by_name",
+      "type": "text"
+     },
+     {
+      "hasDefault": false,
+      "name": "p_items",
+      "type": "jsonb"
+     },
+     {
+      "hasDefault": true,
+      "name": "p_required_date",
+      "type": "date"
+     }
+    ],
+    "name": "update_special_order",
+    "returnType": "jsonb",
+    "returns": "scalar",
+    "returnsSet": false,
+    "volatility": "v"
+   }
+  ],
   "verify_production_order": [
    {
     "args": [
@@ -8872,6 +9021,11 @@
       "type": "text"
      },
      {
+      "hasDefault": false,
+      "name": "p_payment_method",
+      "type": "public.payment_method"
+     },
+     {
       "hasDefault": true,
       "name": "p_items",
       "type": "jsonb"
@@ -8880,6 +9034,11 @@
       "hasDefault": true,
       "name": "p_business_date",
       "type": "date"
+     },
+     {
+      "hasDefault": true,
+      "name": "p_tax_rate",
+      "type": "numeric"
      }
     ],
     "name": "verify_special_order",
@@ -9454,6 +9613,39 @@
     ],
     [
      "payment_no"
+    ]
+   ]
+  },
+  "branch_special_products": {
+   "columns": {
+    "id": "uuid",
+    "branch_id": "uuid",
+    "branch_seq": "integer",
+    "product_code": "text",
+    "name": "text",
+    "description": "text",
+    "unit_price": "numeric",
+    "legacy_product_id": "uuid",
+    "created_by": "uuid",
+    "created_by_name": "text",
+    "created_at": "timestamp with time zone"
+   },
+   "pk": [
+    "id"
+   ],
+   "unique": [
+    [
+     "branch_id",
+     "branch_seq"
+    ],
+    [
+     "id"
+    ],
+    [
+     "legacy_product_id"
+    ],
+    [
+     "product_code"
     ]
    ]
   },
@@ -10433,7 +10625,8 @@
     "require_admin_verification": "boolean",
     "allow_super_admin_write": "boolean",
     "updated_at": "timestamp with time zone",
-    "updated_by": "text"
+    "updated_by": "text",
+    "account_ledger_start": "date"
    },
    "pk": [
     "id"
@@ -10996,7 +11189,9 @@
     "qty": "numeric",
     "discount": "numeric",
     "line_total": "numeric",
-    "line_no": "integer"
+    "line_no": "integer",
+    "branch_product_id": "uuid",
+    "branch_product_code": "text"
    },
    "pk": [
     "id"
@@ -11033,7 +11228,8 @@
     "created_by_name": "text",
     "business_date": "date",
     "created_at": "timestamp with time zone",
-    "updated_at": "timestamp with time zone"
+    "updated_at": "timestamp with time zone",
+    "special_order_id": "uuid"
    },
    "pk": [
     "id"
@@ -11406,7 +11602,8 @@
     "reviewed_at": "timestamp with time zone",
     "disposition": "public.production_return_disposition",
     "disposition_note": "text",
-    "photo_attachment_id": "uuid"
+    "photo_attachment_id": "uuid",
+    "legacy_single_photo": "boolean"
    },
    "pk": [
     "id"
@@ -12282,7 +12479,8 @@
     "stock_movement_id": "uuid",
     "stock_transaction_no": "text",
     "prepared_qty": "numeric",
-    "verified_qty": "numeric"
+    "verified_qty": "numeric",
+    "branch_product_id": "uuid"
    },
    "pk": [
     "id"
@@ -12296,6 +12494,18 @@
      "special_order_id"
     ]
    ]
+  },
+  "special_order_review": {
+   "columns": {
+    "reason": "text",
+    "product_id": "uuid",
+    "name": "text",
+    "order_id": "uuid",
+    "order_number": "text",
+    "detail": "text"
+   },
+   "pk": [],
+   "unique": []
   },
   "special_orders": {
    "columns": {
@@ -12326,6 +12536,10 @@
     "id"
    ],
    "unique": [
+    [
+     "branch_id",
+     "id"
+    ],
     [
      "id"
     ],

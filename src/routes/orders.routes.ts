@@ -14,7 +14,7 @@ import { assertBusinessDayOpen } from '../middleware/assertBusinessDayOpen';
 import { idempotent } from '../middleware/idempotency';
 import { resolveClientBusinessDate } from '../utils/clientBusinessDate';
 import { requireInsideGeofence } from '../middleware/requireInsideGeofence';
-import { getAppSettings } from '../services/settings.service';
+import { resolveTaxRate } from '../services/settings.service';
 import { rowToApi } from '../utils/case';
 
 const db = dbFor('orders');
@@ -44,8 +44,9 @@ const ORDER_SELECT = `
   *,
   items:order_items(
     product_id, product_name, category_id, category_name,
-    unit_price, qty, discount, line_total, line_no
-  )
+    unit_price, qty, discount, line_total, line_no, branch_product_code
+  ),
+  special_order:special_orders(order_number, status, verified_by_name)
 `;
 
 /** Ordering for the embedded order_items rows. Applied alongside ORDER_SELECT. */
@@ -56,12 +57,6 @@ const ACTIVE_STATUSES = ['pending', 'preparing', 'ready'];
 /** Treat a zone-less timestamp filter as UTC; leave one that already states its zone alone. */
 function withUtcDesignator(ts: string): string {
   return /(?:Z|[+-]\d{2}:?\d{2})$/.test(ts) ? ts : `${ts}Z`;
-}
-
-/** Shared tax resolution: GST is applied only when enabled in settings. */
-async function resolveTaxRate(): Promise<number> {
-  const settings = await getAppSettings();
-  return settings.gstEnabled ? settings.gstRate / 100 : 0;
 }
 
 /**

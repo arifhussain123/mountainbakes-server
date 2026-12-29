@@ -136,3 +136,9 @@ export function orderWindowMinutes(
     closeMin: hhmmToMinutes(settings.orderEndTime) ?? ORDER_WINDOW_CLOSE_MINUTES,
   };
 }
+
+/** The GST fraction a sale is charged at: 0 while GST is switched off in Settings. */
+export async function resolveTaxRate(): Promise<number> {
+  const settings = await getAppSettings();
+  return settings.gstEnabled ? settings.gstRate / 100 : 0;
+}

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { optionalAttachmentIds, requiredAttachmentIds } from './attachment.schemas';
 import { optionalBusinessDate } from './business-date.schemas';
+import { PAYMENT_METHOD_VALUES } from './order.schemas';
 import { dateOnly } from './production-order.schemas';
 
 /**
@@ -54,17 +55,30 @@ export const CreateSpecialOrderSchema = z.object({
   businessDate: optionalBusinessDate,
 });
 
+/**
+ * The branch correcting an order Production has not acted on yet. A row with an
+ * `itemId` keeps its Product ID and its photo; one without is new; one left out
+ * is removed.
+ */
+export const UpdateSpecialOrderSchema = z.object({
+  items: z
+    .array(SpecialOrderLineSchema.omit({ attachmentIds: true }).extend({ itemId: z.string().uuid().optional() }))
+    .min(1, 'Add at least one Special Order item')
+    .max(50),
+  requiredDate: dateOnly.optional(),
+});
+
 /** A whole, non-negative quantity — what was prepared, or what was received. */
 const stockQty = (message: string) =>
   z.number({ required_error: message, invalid_type_error: message }).int(message).nonnegative(message).max(1_000_000, message);
 
 /**
- * Production marking a Special Order prepared.
+ * Production sending a Special Order to its branch to verify.
  *
  * `items` is optional: an item left out is prepared in full. A quantity here is
- * what Production actually MADE — it is stored beside the requested quantity,
- * never over it, and it is the quantity that enters Production Stock. There is
- * no amount field: Production cannot change what the branch agreed.
+ * what Production actually MADE — stored beside the requested quantity, never
+ * over it. It moves no stock. There is no amount field: Production cannot
+ * change what the branch agreed.
  */
 export const PrepareSpecialOrderSchema = z.object({
   items: z
@@ -74,11 +88,10 @@ export const PrepareSpecialOrderSchema = z.object({
 });
 
 /**
- * The branch's VERIFY & APPROVE of a prepared Special Order.
+ * The branch verifying a Special Order, which records its sale.
  *
- * The photo is REQUIRED — it is the proof of what was received, and nothing
- * reaches branch stock without it. It is stored under its own attachment entity,
- * separate from the request photo.
+ * The photo is REQUIRED — it is the proof of what was received — and so is the
+ * payment method, because verification writes the branch's sale record.
  *
  * `items` is optional: an item left out is received in full (its prepared
  * quantity). A quantity here can never exceed what was prepared — the server
@@ -86,6 +99,7 @@ export const PrepareSpecialOrderSchema = z.object({
  */
 export const VerifySpecialOrderSchema = z.object({
   attachmentIds: requiredAttachmentIds,
+  paymentMethod: z.enum(PAYMENT_METHOD_VALUES, { errorMap: () => ({ message: 'Choose the payment method.' }) }),
   items: z
     .array(z.object({ itemId: z.string().uuid(), receivedQty: stockQty('Enter the quantity received.') }))
     .max(50)
@@ -94,5 +108,6 @@ export const VerifySpecialOrderSchema = z.object({
 
 export type SpecialOrderLineInput = z.infer<typeof SpecialOrderLineSchema>;
 export type CreateSpecialOrderInput = z.infer<typeof CreateSpecialOrderSchema>;
+export type UpdateSpecialOrderInput = z.infer<typeof UpdateSpecialOrderSchema>;
 export type PrepareSpecialOrderInput = z.infer<typeof PrepareSpecialOrderSchema>;
 export type VerifySpecialOrderInput = z.infer<typeof VerifySpecialOrderSchema>;
