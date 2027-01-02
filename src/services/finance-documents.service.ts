@@ -371,9 +371,16 @@ export async function createExpenseBatch(
   input: CreateExpenseBatchInput,
   actor: { uid: string; name: string; role?: UserRole },
 ): Promise<FinanceTransaction[]> {
-  const head = await requireActiveHead(input.ledgerHeadId);
-  if (head.type !== 'expense') {
-    throw Object.assign(new Error('Multiple Entry records expenses only. Choose an expense ledger head.'), { status: 400 });
+  const heads = new Map<string, Awaited<ReturnType<typeof requireActiveHead>>>();
+  for (const id of new Set(input.items.map((i) => i.ledgerHeadId))) {
+    const head = await requireActiveHead(id);
+    if (head.type !== 'expense') {
+      throw Object.assign(
+        new Error(`Multiple Entry records expenses only. "${head.name}" is not an expense ledger head.`),
+        { status: 400 },
+      );
+    }
+    heads.set(id, head);
   }
   const branch = await resolveBranch(input.branchId);
   const photoIds = [...new Set(input.attachmentIds)];
@@ -386,7 +393,7 @@ export async function createExpenseBatch(
     // Before the copies, so a refused batch stores no files.
     for (const item of input.items) {
       const guard = await guardFinanceEntry(
-        { ledgerHeadId: head.id, businessDate: input.businessDate, amount: item.amount, branch },
+        { ledgerHeadId: item.ledgerHeadId, businessDate: input.businessDate, amount: item.amount, branch },
         actor,
       );
       if (guard) guards.push(guard);
@@ -407,6 +414,7 @@ export async function createExpenseBatch(
       async (tx) => {
         const created: string[] = [];
         for (const [i, item] of input.items.entries()) {
+          const head = heads.get(item.ledgerHeadId)!;
           // clock_timestamp(), not now(): now() is one instant for the whole
           // transaction, and the list orders same-day entries by created_at.
           const [row] = await tx.$queryRawUnsafe<{ id: string }[]>(

@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type NextFunction, type Response } from 'express';
 import { authenticate, type AuthRequest } from '../middleware/auth';
 import { requireFinance, requireFinanceEntryEditor, requireFinanceReviewer, requireIncomeVerifier } from '../middleware/requireFinance';
 import { validate } from '../middleware/validate';
@@ -304,12 +304,25 @@ entriesRouter.post(
   },
 );
 
+/**
+ * A browser tab still on the first web release sends one ledger head for the
+ * whole batch; give it to every item that does not name its own.
+ */
+function spreadBatchHead(req: AuthRequest, _res: Response, next: NextFunction): void {
+  const { ledgerHeadId, items } = (req.body ?? {}) as { ledgerHeadId?: unknown; items?: unknown };
+  if (ledgerHeadId && Array.isArray(items)) {
+    req.body.items = items.map((i) => (i && typeof i === 'object' ? { ledgerHeadId, ...i } : i));
+  }
+  next();
+}
+
 // Multiple Entry: several expenses keyed together, saved as separate entries in
 // one transaction. The Idempotency-Key makes a retried save return the same ones.
 entriesRouter.post(
   '/batch',
   requireFinance('create'),
   idempotent('finance_entry.create_batch'),
+  spreadBatchHead,
   validate(CreateExpenseBatchSchema),
   async (req: AuthRequest, res, next) => {
     try {

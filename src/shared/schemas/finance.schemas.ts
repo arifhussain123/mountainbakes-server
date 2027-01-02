@@ -107,12 +107,11 @@ export const EXPENSE_BATCH_MAX_ITEMS = 50;
 /**
  * Multiple Entry: several expenses keyed together, `POST /api/finance/income/entries/batch`.
  *
- * The shared fields are the single entry's own; only description and amount
- * vary. Each item becomes an independent finance_transactions row — there is no
+ * The shared fields are the single entry's own; the ledger head, description
+ * and amount are each item's. Each item becomes an independent finance_transactions row — there is no
  * parent record. Always saved as drafts, like a single entry from the web form.
  */
 export const CreateExpenseBatchSchema = CreateFinanceTransactionSchema.pick({
-  ledgerHeadId: true,
   branchId: true,
   paymentMethod: true,
   account: true,
@@ -123,6 +122,7 @@ export const CreateExpenseBatchSchema = CreateFinanceTransactionSchema.pick({
   items: z
     .array(
       z.object({
+        ledgerHeadId: z.string().uuid('Select a ledger head'),
         description: z.string().trim().min(2, 'Description is required').max(300),
         // At least a paisa: a smaller figure would be stored as zero.
         amount: z

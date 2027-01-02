@@ -479,11 +479,11 @@ describe('Multiple Entry: several expenses saved together', () => {
   const BATCH = `${ENTRIES}/batch`;
   const jpeg = (s: string) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from(s)]);
   const batch = (attachmentIds: string[], o: Record<string, unknown> = {}) => ({
-    ledgerHeadId: HEADS.electricity, businessDate: TODAY, paymentMethod: 'bank_transfer', account: 'bank', notes: 'January bills', attachmentIds,
+    businessDate: TODAY, paymentMethod: 'bank_transfer', account: 'bank', notes: 'January bills', attachmentIds,
     items: [
-      { description: 'Office rent', amount: 15000 },
-      { description: 'Electricity bill', amount: 5000 },
-      { description: 'Internet bill', amount: 3000.5 },
+      { ledgerHeadId: HEADS.grocery, description: 'Office rent', amount: 15000 },
+      { ledgerHeadId: HEADS.electricity, description: 'Electricity bill', amount: 5000 },
+      { ledgerHeadId: HEADS.flour, description: 'Internet bill', amount: 3000.5 },
     ],
     ...o,
   });
@@ -496,10 +496,14 @@ describe('Multiple Entry: several expenses saved together', () => {
     assert.equal(await count(), before + 3);
     assert.deepEqual(entries.map((e: Json) => [e.description, Number(e.amount)]), [['Office rent', 15000], ['Electricity bill', 5000], ['Internet bill', 3000.5]]);
     assert.equal(new Set(entries.map((e: Json) => e.txnNo)).size, 3);
+    assert.deepEqual(
+      entries.map((e: Json) => [e.ledgerHeadId, e.ledgerHeadName]),
+      [[HEADS.grocery, 'Grocery'], [HEADS.electricity, 'Electricity'], [HEADS.flour, 'Flour & Ingredients']],
+    );
     for (const e of entries) {
       assert.deepEqual(
-        [e.status, e.txnType, e.ledgerHeadId, e.businessDate, e.account, e.paymentMethod, e.notes, e.createdBy],
-        ['draft', 'expense', HEADS.electricity, TODAY, 'bank', 'bank_transfer', 'January bills', ACTORS['accountant']!.id],
+        [e.status, e.txnType, e.businessDate, e.account, e.paymentMethod, e.notes, e.createdBy],
+        ['draft', 'expense', TODAY, 'bank', 'bank_transfer', 'January bills', ACTORS['accountant']!.id],
       );
       assert.equal(e.attachments.length, 2);
     }
@@ -528,6 +532,13 @@ describe('Multiple Entry: several expenses saved together', () => {
     assert.equal(await count(), after);
   });
 
+  test('the first web release, one head for the whole batch, still saves', async () => {
+    const { entries } = ok(await call('accountant', 'POST', BATCH, batch([await photo('accountant', jpeg('old-tab'))], {
+      ledgerHeadId: HEADS.electricity, items: [{ description: 'Meter 1', amount: 10 }, { description: 'Meter 2', amount: 20 }],
+    })), 201);
+    assert.deepEqual(entries.map((e: Json) => e.ledgerHeadId), [HEADS.electricity, HEADS.electricity]);
+  });
+
   test('a failure part way saves nothing, and the same batch can then be saved', async () => {
     const body = batch([await photo('accountant', jpeg('atomic'))]);
     const key = { 'Idempotency-Key': 'expense-batch-test-0002' };
@@ -548,13 +559,13 @@ describe('Multiple Entry: several expenses saved together', () => {
   test('a bad row, no rows, no receipt, an income head or a role without create is refused', async () => {
     const id = await photo('accountant', jpeg('refused'));
     const before = await count();
-    const zero = await call('accountant', 'POST', BATCH, batch([id], { items: [{ description: 'Rent', amount: 10 }, { description: ' ', amount: 0 }] }));
+    const zero = await call('accountant', 'POST', BATCH, batch([id], { items: [{ ledgerHeadId: HEADS.flour, description: 'Rent', amount: 10 }, { description: ' ', amount: 0 }] }));
     assert.equal(zero.status, 400);
-    assert.deepEqual(zero.body.details.map((d: Json) => d.field), ['items.1.description', 'items.1.amount']);
+    assert.deepEqual(zero.body.details.map((d: Json) => d.field), ['items.1.ledgerHeadId', 'items.1.description', 'items.1.amount']);
     assert.equal((await call('accountant', 'POST', BATCH, batch([id], { items: [] }))).status, 400);
     assert.equal((await call('accountant', 'POST', BATCH, batch([]))).status, 400);
     const income = (await db.query<Json>(`select id::text from ledger_heads where code = 'INC-OTHER'`)).rows[0].id;
-    assert.equal((await call('accountant', 'POST', BATCH, batch([id], { ledgerHeadId: income }))).status, 400);
+    assert.equal((await call('accountant', 'POST', BATCH, batch([id], { items: [{ ledgerHeadId: HEADS.flour, description: 'Flour', amount: 5 }, { ledgerHeadId: income, description: 'Scrap sale', amount: 10 }] }))).status, 400);
     assert.equal((await call('auditor', 'POST', BATCH, batch([id]))).status, 403);
     assert.equal(await count(), before);
   });
