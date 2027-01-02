@@ -475,6 +475,91 @@ describe('saving a proposal', () => {
   });
 });
 
+describe('Multiple Entry: several expenses saved together', () => {
+  const BATCH = `${ENTRIES}/batch`;
+  const jpeg = (s: string) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from(s)]);
+  const batch = (attachmentIds: string[], o: Record<string, unknown> = {}) => ({
+    ledgerHeadId: HEADS.electricity, businessDate: TODAY, paymentMethod: 'bank_transfer', account: 'bank', notes: 'January bills', attachmentIds,
+    items: [
+      { description: 'Office rent', amount: 15000 },
+      { description: 'Electricity bill', amount: 5000 },
+      { description: 'Internet bill', amount: 3000.5 },
+    ],
+    ...o,
+  });
+  const count = async () => Number((await db.query<Json>('select count(*) n from finance_transactions')).rows[0].n);
+
+  test('each item is its own draft: own number, shared fields, own copy of every receipt photo', async () => {
+    const ids = [await photo('accountant', jpeg('rent-1')), await photo('accountant', jpeg('rent-2'))];
+    const before = await count();
+    const { entries } = ok(await call('accountant', 'POST', BATCH, batch(ids)), 201);
+    assert.equal(await count(), before + 3);
+    assert.deepEqual(entries.map((e: Json) => [e.description, Number(e.amount)]), [['Office rent', 15000], ['Electricity bill', 5000], ['Internet bill', 3000.5]]);
+    assert.equal(new Set(entries.map((e: Json) => e.txnNo)).size, 3);
+    for (const e of entries) {
+      assert.deepEqual(
+        [e.status, e.txnType, e.ledgerHeadId, e.businessDate, e.account, e.paymentMethod, e.notes, e.createdBy],
+        ['draft', 'expense', HEADS.electricity, TODAY, 'bank', 'bank_transfer', 'January bills', ACTORS['accountant']!.id],
+      );
+      assert.equal(e.attachments.length, 2);
+    }
+    const shas = (await db.query<Json>(
+      `select entity_id::text e, array_agg(content_sha256 order by content_sha256) s from attachments where entity_id = any($1::uuid[]) group by 1`,
+      [entries.map((e: Json) => e.id)])).rows;
+    assert.equal(shas.length, 3);
+    assert.equal(new Set(shas.map((r) => r.s.join())).size, 1, 'the same receipts on every entry');
+    // Nothing is in the book until each is approved; one is approved on its own.
+    const list = ok(await call('accountant', 'GET', `${ENTRIES}?type=expense&limit=3`)).entries;
+    assert.deepEqual(new Set(list.map((e: Json) => e.id)), new Set(entries.map((e: Json) => e.id)));
+    ok(await call('accountant', 'POST', `${ENTRIES}/${entries[1].id}/submit`));
+    const posted = ok(await call('admin', 'POST', `${ENTRIES}/${entries[1].id}/approve`, {}));
+    assert.equal(Number(posted.ledgerEntry.credit) + Number(posted.ledgerEntry.debit), 5000);
+    assert.equal(ok(await call('accountant', 'GET', `${ENTRIES}/${entries[0].id}`)).entry.status, 'draft');
+  });
+
+  test('a retry returns the same entries; without the key the used receipt refuses a second save', async () => {
+    const body = batch([await photo('accountant', jpeg('retry'))]);
+    const key = { 'Idempotency-Key': 'expense-batch-test-0001' };
+    const first = ok(await call('accountant', 'POST', BATCH, body, key), 201).entries;
+    const after = await count();
+    const again = ok(await call('accountant', 'POST', BATCH, body, key), 201).entries;
+    assert.deepEqual(again.map((e: Json) => e.id), first.map((e: Json) => e.id));
+    assert.equal((await call('accountant', 'POST', BATCH, body)).status, 409);
+    assert.equal(await count(), after);
+  });
+
+  test('a failure part way saves nothing, and the same batch can then be saved', async () => {
+    const body = batch([await photo('accountant', jpeg('atomic'))]);
+    const key = { 'Idempotency-Key': 'expense-batch-test-0002' };
+    const before = await count();
+    await db.exec(`create function fail_third() returns trigger language plpgsql as $$
+        begin if new.description = 'Internet bill' then raise exception 'boom'; end if; return new; end $$;
+      create trigger fail_third before insert on finance_transactions for each row execute function fail_third();`);
+    try {
+      assert.equal((await call('accountant', 'POST', BATCH, body, key)).status, 500);
+    } finally {
+      await db.exec('drop trigger fail_third on finance_transactions; drop function fail_third();');
+    }
+    assert.equal(await count(), before);
+    assert.equal(ok(await call('accountant', 'POST', BATCH, body, key), 201).entries.length, 3);
+    assert.equal(await count(), before + 3);
+  });
+
+  test('a bad row, no rows, no receipt, an income head or a role without create is refused', async () => {
+    const id = await photo('accountant', jpeg('refused'));
+    const before = await count();
+    const zero = await call('accountant', 'POST', BATCH, batch([id], { items: [{ description: 'Rent', amount: 10 }, { description: ' ', amount: 0 }] }));
+    assert.equal(zero.status, 400);
+    assert.deepEqual(zero.body.details.map((d: Json) => d.field), ['items.1.description', 'items.1.amount']);
+    assert.equal((await call('accountant', 'POST', BATCH, batch([id], { items: [] }))).status, 400);
+    assert.equal((await call('accountant', 'POST', BATCH, batch([]))).status, 400);
+    const income = (await db.query<Json>(`select id::text from ledger_heads where code = 'INC-OTHER'`)).rows[0].id;
+    assert.equal((await call('accountant', 'POST', BATCH, batch([id], { ledgerHeadId: income }))).status, 400);
+    assert.equal((await call('auditor', 'POST', BATCH, batch([id]))).status, 403);
+    assert.equal(await count(), before);
+  });
+});
+
 describe('query-layer catalog', () => {
   test('src/db/catalog.generated.json describes the new table and columns as the migration leaves them', async () => {
     const { CATALOG_QUERY, shapeCatalog } = await import('../../db/catalog-query');

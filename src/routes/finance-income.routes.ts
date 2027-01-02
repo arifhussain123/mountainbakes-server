@@ -5,6 +5,7 @@ import { validate } from '../middleware/validate';
 import { idempotent } from '../middleware/idempotency';
 import {
   ApproveSchema,
+  CreateExpenseBatchSchema,
   CreateFinanceTransactionSchema,
   financeCanReview,
   ImportBranchIncomeSchema,
@@ -26,6 +27,7 @@ import {
 } from '../services/finance-income.service';
 import {
   approveTransaction,
+  createExpenseBatch,
   createTransaction,
   getDocumentHistory,
   getTransaction,
@@ -296,6 +298,34 @@ entriesRouter.post(
         ]),
       });
       res.status(201).json({ entry: doc });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// Multiple Entry: several expenses keyed together, saved as separate entries in
+// one transaction. The Idempotency-Key makes a retried save return the same ones.
+entriesRouter.post(
+  '/batch',
+  requireFinance('create'),
+  idempotent('finance_entry.create_batch'),
+  validate(CreateExpenseBatchSchema),
+  async (req: AuthRequest, res, next) => {
+    try {
+      const docs = await createExpenseBatch(req.body, actorOf(req));
+      for (const doc of docs) {
+        await logFinanceAudit(req, {
+          entity: 'finance_transaction',
+          entityId: doc.id,
+          entityRef: doc.txnNo,
+          action: 'created',
+          newValues: auditSnapshot(doc as unknown as Record<string, unknown>, [
+            'txnType', 'ledgerHeadName', 'description', 'amount', 'account', 'paymentMethod', 'businessDate', 'status',
+          ]),
+        });
+      }
+      res.status(201).json({ entries: docs });
     } catch (err) {
       next(err);
     }

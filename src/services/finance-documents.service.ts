@@ -1,8 +1,9 @@
-import { dbFor } from '../db';
+import { dbFor, getPrisma } from '../db';
 import {
   businessDateStr,
   EDITABLE_DOC_STATUSES,
   SYSTEM_LEDGER_HEAD_CODES,
+  type CreateExpenseBatchInput,
   type CreateFinanceTransactionInput,
   type CreatePartnerExpenseInput,
   type FinanceDocStatus,
@@ -21,7 +22,8 @@ import {
 } from '../shared';
 import { rowToApi } from '../utils/case';
 import { withoutDeleted } from '../utils/softDelete';
-import { bindAttachments, listAttachments, listAttachmentsFor } from './attachments.service';
+import { copyReceiptPhoto } from './ai-expense-capture.service';
+import { assertStagedAttachments, bindAttachments, listAttachments, listAttachmentsFor } from './attachments.service';
 import { getLedgerEntry, getLedgerSummary, postEntry, requireActiveHead } from './finance-ledger.service';
 import { getLedgerHeadByCode, round2 } from './finance-settings.service';
 import { checkFinanceEntry, enforceRestrictions, type RestrictionGuard } from './restriction.service';
@@ -347,6 +349,124 @@ export async function createTransaction(
     actor,
   });
   return { ...txn, attachments };
+}
+
+/** Receipt copies made at once while preparing a batch. */
+const COPY_CONCURRENCY = 4;
+
+/**
+ * Multiple Entry: one independent expense per item, all saved or none.
+ *
+ * Every row, number and photo binding is written in ONE transaction, so a
+ * failure on the last item leaves nothing behind. Each entry gets its own photo
+ * row (an attachment supports one document only): the first binds the staged
+ * photos themselves, the rest bind copies made beforehand. That also makes the
+ * staged photos a second guard against a double save, behind the route's
+ * Idempotency-Key — once bound, the same batch cannot be written again.
+ *
+ * Nothing after the commit may throw: an error there would tell the user that
+ * saved expenses were not saved.
+ */
+export async function createExpenseBatch(
+  input: CreateExpenseBatchInput,
+  actor: { uid: string; name: string; role?: UserRole },
+): Promise<FinanceTransaction[]> {
+  const head = await requireActiveHead(input.ledgerHeadId);
+  if (head.type !== 'expense') {
+    throw Object.assign(new Error('Multiple Entry records expenses only. Choose an expense ledger head.'), { status: 400 });
+  }
+  const branch = await resolveBranch(input.branchId);
+  const photoIds = [...new Set(input.attachmentIds)];
+  await assertStagedAttachments({ entity: 'finance_transaction', attachmentIds: photoIds, actor });
+
+  const guards: RestrictionGuard[] = [];
+  let ids: string[];
+  try {
+    // One decision per expense, exactly as if each had been keyed on its own.
+    // Before the copies, so a refused batch stores no files.
+    for (const item of input.items) {
+      const guard = await guardFinanceEntry(
+        { ledgerHeadId: head.id, businessDate: input.businessDate, amount: item.amount, branch },
+        actor,
+      );
+      if (guard) guards.push(guard);
+    }
+
+    const photosFor: string[][] = input.items.map((_, i) => (i === 0 ? photoIds : []));
+    const copies = input.items.slice(1).flatMap((_, i) => photoIds.map((id, slot) => ({ id, slot, item: i + 1 })));
+    for (let i = 0; i < copies.length; i += COPY_CONCURRENCY) {
+      await Promise.all(
+        copies.slice(i, i + COPY_CONCURRENCY).map(async (c) => {
+          const copy = await copyReceiptPhoto({ id: c.id, actor: { uid: actor.uid, email: actor.name } });
+          photosFor[c.item]![c.slot] = copy.id;
+        }),
+      );
+    }
+
+    ids = await getPrisma().$transaction(
+      async (tx) => {
+        const created: string[] = [];
+        for (const [i, item] of input.items.entries()) {
+          // clock_timestamp(), not now(): now() is one instant for the whole
+          // transaction, and the list orders same-day entries by created_at.
+          const [row] = await tx.$queryRawUnsafe<{ id: string }[]>(
+            `insert into public.finance_transactions
+               (txn_type, ledger_head_id, ledger_head_name, branch_id, branch_name, description, amount,
+                payment_method, account, business_date, status, notes, created_by, created_by_name, created_at)
+             values ('expense', $1::uuid, $2::text, $3::uuid, $4::text, $5::text, $6::text::numeric,
+                $7::text, $8::text::public.finance_account, $9::text::date, 'draft', $10::text, $11::uuid, $12::text, clock_timestamp())
+             returning id::text as id`,
+            head.id, head.name, branch?.id ?? null, branch?.name ?? null, item.description, String(round2(item.amount)),
+            input.paymentMethod, input.account, input.businessDate, input.notes?.trim() || null, actor.uid, actor.name,
+          );
+          const bound = await tx.$executeRawUnsafe(
+            `update public.attachments set entity_id = $1::uuid, bound_at = now()
+              where id = any($2::uuid[]) and entity = 'finance_transaction'
+                and uploaded_by = $3::uuid and entity_id is null`,
+            row!.id, photosFor[i]!, actor.uid,
+          );
+          if (bound !== photoIds.length) {
+            throw Object.assign(
+              new Error('The receipt photo is already attached to a saved entry. Check the list before saving again.'),
+              { status: 409 },
+            );
+          }
+          created.push(row!.id);
+        }
+        return created;
+      },
+      { maxWait: 10_000, timeout: 30_000 },
+    );
+  } catch (err) {
+    for (const g of guards) await g.release();
+    throw err;
+  }
+
+  return readBackBatch(ids, guards);
+}
+
+/** The saved batch in the order it was keyed, with its approvals recorded as used. Never throws. */
+async function readBackBatch(ids: string[], guards: RestrictionGuard[]): Promise<FinanceTransaction[]> {
+  let docs: FinanceTransaction[];
+  try {
+    const { data, error } = await db.from('finance_transactions').select('*').in('id', ids);
+    if (error) throw error;
+    const byId = new Map(rowToApi<FinanceTransaction[]>(data ?? []).map((d) => [d.id, d]));
+    docs = ids.map((id) => byId.get(id) ?? ({ id } as FinanceTransaction));
+    const photos = await listAttachmentsFor('finance_transaction', ids);
+    docs = docs.map((d) => ({ ...d, attachments: photos.get(d.id) ?? [] }));
+  } catch (err) {
+    console.error('[finance] batch saved, but it could not be read back:', err);
+    docs = ids.map((id) => ({ id }) as FinanceTransaction);
+  }
+  for (const [i, guard] of guards.entries()) {
+    try {
+      await guard.commit(docs[i]?.txnNo ?? ids[i]!);
+    } catch (err) {
+      console.error('[finance] batch saved, but an approval use was not recorded:', err);
+    }
+  }
+  return docs;
 }
 
 export async function updateTransaction(

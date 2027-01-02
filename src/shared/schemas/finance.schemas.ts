@@ -101,6 +101,40 @@ export const CreateFinanceTransactionSchema = z.object({
   aiCaptureId: z.string().uuid().nullish(),
 });
 
+/** Rows one Multiple Entry save may carry: far above a real bill's items, low enough for one transaction. */
+export const EXPENSE_BATCH_MAX_ITEMS = 50;
+
+/**
+ * Multiple Entry: several expenses keyed together, `POST /api/finance/income/entries/batch`.
+ *
+ * The shared fields are the single entry's own; only description and amount
+ * vary. Each item becomes an independent finance_transactions row — there is no
+ * parent record. Always saved as drafts, like a single entry from the web form.
+ */
+export const CreateExpenseBatchSchema = CreateFinanceTransactionSchema.pick({
+  ledgerHeadId: true,
+  branchId: true,
+  paymentMethod: true,
+  account: true,
+  notes: true,
+  attachmentIds: true,
+}).extend({
+  businessDate,
+  items: z
+    .array(
+      z.object({
+        description: z.string().trim().min(2, 'Description is required').max(300),
+        // At least a paisa: a smaller figure would be stored as zero.
+        amount: z
+          .number({ invalid_type_error: 'Enter an amount' })
+          .min(0.01, 'Amount must be greater than 0')
+          .max(9_999_999_999.99, 'Amount is out of range'),
+      }),
+    )
+    .min(1, 'Add at least one expense')
+    .max(EXPENSE_BATCH_MAX_ITEMS, `At most ${EXPENSE_BATCH_MAX_ITEMS} expenses can be saved at once`),
+});
+
 // attachmentIds is omitted: an edit revises the figures on a draft or rejected
 // document, and the photos bound at creation stay bound. Rebinding on update
 // would let a rejected voucher swap its evidence for a different receipt before
@@ -521,6 +555,7 @@ export const FinanceRoleSchema = z.enum(FINANCE_ROLES);
 export type CreateLedgerHeadInput = z.infer<typeof CreateLedgerHeadSchema>;
 export type UpdateLedgerHeadInput = z.infer<typeof UpdateLedgerHeadSchema>;
 export type CreateFinanceTransactionInput = z.infer<typeof CreateFinanceTransactionSchema>;
+export type CreateExpenseBatchInput = z.infer<typeof CreateExpenseBatchSchema>;
 export type UpdateFinanceTransactionInput = z.infer<typeof UpdateFinanceTransactionSchema>;
 export type ApproveInput = z.infer<typeof ApproveSchema>;
 export type RejectInput = z.infer<typeof RejectSchema>;
